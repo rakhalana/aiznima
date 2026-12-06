@@ -23,6 +23,9 @@ export const MEDIA_SUMMARY_FIELDS = `
   source
   season
   seasonYear
+  startDate {
+    year
+  }
   meanScore
   popularity
   genres

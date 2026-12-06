@@ -266,4 +266,21 @@ describe('SettingsPage', () => {
     expect(screen.queryByRole('dialog', { name: /log out of anilist\?/i })).not.toBeInTheDocument();
     expect(screen.getByText(/currently browsing in guest mode\./i)).toBeInTheDocument();
   });
+
+  it('persists Guest Viewing Preferences (Preferred Titles and 18+ toggle) when unauthenticated', async () => {
+    renderSettings();
+
+    fireEvent.click(screen.getByRole('combobox', { name: /preferred titles/i }));
+    fireEvent.click(screen.getByRole('option', { name: /^english \(/i }));
+
+    const guestAdultCheckbox = screen.getByRole('checkbox', {
+      name: /show 18\+ \(adult\) content in guest mode/i,
+    });
+    fireEvent.click(guestAdultCheckbox);
+
+    await waitFor(() => {
+      expect(usePrefsStore.getState().guestTitleLanguage).toBe('ENGLISH');
+      expect(usePrefsStore.getState().guestShowAdult).toBe(true);
+    });
+  });
 });

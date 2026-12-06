@@ -143,6 +143,7 @@ export interface MediaListEntrySummary {
   repeat: number | null;
   private: boolean | null;
   notes: string | null;
+  customLists?: Record<string, boolean> | null;
   startedAt: FuzzyDate | null;
   completedAt: FuzzyDate | null;
   updatedAt: number | null;
@@ -617,12 +618,15 @@ export interface UserOptions {
 export interface UserMediaListOptions {
   scoreFormat: ScoreFormat | null;
   rowOrder: string | null;
+  animeList?: { customLists?: string[] | null } | null;
+  mangaList?: { customLists?: string[] | null } | null;
 }
 
 export interface UserProfile {
   id: number;
   name: string;
   about: string | null;
+  aboutRaw?: string | null;
   avatar: {
     large: string | null;
     medium: string | null;
@@ -660,6 +664,7 @@ export interface SaveMediaListEntryInput {
   repeat?: number;
   private?: boolean;
   notes?: string;
+  customLists?: string[];
   startedAt?: FuzzyDate;
   completedAt?: FuzzyDate;
 }

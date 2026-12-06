@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryClient } from '@/shared/api/queryClient';
 import { useAuthStore } from './useAuthStore';
 import { usePrefsStore } from './usePrefsStore';
 
@@ -101,5 +102,32 @@ describe('core Zustand stores', () => {
     await useAuthStore.getState().hydrate();
     expect(useAuthStore.getState().accessToken).toBeNull();
     expect(useAuthStore.getState().isHydrated).toBe(true);
+  });
+
+  it('clears queryClient cache on logout and account switches and persists guest prefs', async () => {
+    await useAuthStore.getState().setSession('token-a', 3600);
+    queryClient.setQueryData(['my-list', 1, 'ANIME'], { cached: true });
+
+    // Switching to another account token clears previous account query cache
+    await useAuthStore.getState().setSession('token-b', 3600);
+    expect(queryClient.getQueryData(['my-list', 1, 'ANIME'])).toBeUndefined();
+
+    // Logout clears cached queries as well
+    queryClient.setQueryData(['notifications'], { items: [1] });
+    await useAuthStore.getState().logout();
+    expect(queryClient.getQueryData(['notifications'])).toBeUndefined();
+
+    // guestTitleLanguage & recommendedViewMode persist across hydrate
+    await usePrefsStore.getState().setGuestTitleLanguage('ENGLISH');
+    await usePrefsStore.getState().setRecommendedViewMode('list');
+    usePrefsStore.setState({
+      guestTitleLanguage: 'ROMAJI',
+      recommendedViewMode: 'grid',
+      isHydrated: false,
+    });
+    await usePrefsStore.getState().hydrate();
+
+    expect(usePrefsStore.getState().guestTitleLanguage).toBe('ENGLISH');
+    expect(usePrefsStore.getState().recommendedViewMode).toBe('list');
   });
 });

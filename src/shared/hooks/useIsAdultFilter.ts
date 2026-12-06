@@ -1,12 +1,16 @@
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { usePrefsStore } from '@/shared/stores/usePrefsStore';
 
+export interface AdultFilterOptions {
+  context?: 'general' | 'search';
+}
+
 /**
  * AniList GraphQL Page.media(isAdult):
  * - Passing `false` filters out adult entries.
  * - Passing `undefined` allows both adult and non-adult entries.
  */
-export function useIsAdultFilter(): {
+export function useIsAdultFilter(options?: AdultFilterOptions): {
   allowAdult: boolean;
   isAdultQueryArg: false | undefined;
 } {
@@ -14,10 +18,20 @@ export function useIsAdultFilter(): {
   const accessToken = useAuthStore((state) => state.accessToken);
   const guestShowAdult = usePrefsStore((state) => state.guestShowAdult);
 
-  const allowAdult =
-    accessToken && viewer?.options
-      ? Boolean(viewer.options.displayAdultContent)
-      : guestShowAdult;
+  let allowAdult = false;
+  if (accessToken) {
+    if (viewer?.options) {
+      allowAdult =
+        options?.context === 'search'
+          ? Boolean(
+              viewer.options.displayAdultContent &&
+                viewer.options.includeAdultContentInSearch,
+            )
+          : Boolean(viewer.options.displayAdultContent);
+    }
+  } else {
+    allowAdult = guestShowAdult;
+  }
 
   return {
     allowAdult,

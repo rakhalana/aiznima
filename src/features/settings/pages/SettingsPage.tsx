@@ -22,6 +22,19 @@ import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { usePrefsStore } from '@/shared/stores/usePrefsStore';
 import { useToastStore } from '@/shared/stores/useToastStore';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
+import { useSafeBack } from '@/shared/hooks/useSafeBack';
+import {
+  clearPendingDraft,
+  readPendingDraft,
+  savePendingDraft,
+} from '@/shared/utils/pendingDraft';
+
+interface PendingSettingsDraft {
+  titleLanguage: UserTitleLanguage;
+  scoreFormat: ScoreFormat;
+  displayAdultContent: boolean;
+  includeAdultContentInSearch: boolean;
+}
 
 const TITLE_LANGUAGES: Array<{ value: UserTitleLanguage; label: string }> = [
   { value: 'ROMAJI', label: 'Romaji (Sousou no Frieren)' },
@@ -43,16 +56,23 @@ const SCORE_FORMATS: Array<{ value: ScoreFormat; label: string }> = [
 export function SettingsPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const safeBack = useSafeBack('/');
   useDocumentTitle('Settings');
   const theme = usePrefsStore((state) => state.theme);
   const setTheme = usePrefsStore((state) => state.setTheme);
+  const guestShowAdult = usePrefsStore((state) => state.guestShowAdult);
+  const setGuestShowAdult = usePrefsStore((state) => state.setGuestShowAdult);
+  const guestTitleLanguage = usePrefsStore((state) => state.guestTitleLanguage);
+  const setGuestTitleLanguage = usePrefsStore((state) => state.setGuestTitleLanguage);
 
   const accessToken = useAuthStore((state) => state.accessToken);
   const viewer = useAuthStore((state) => state.viewer);
   const openLoginPrompt = useLoginPromptStore((state) => state.openLoginPrompt);
   const openLogoutConfirm = useLogoutConfirmStore((state) => state.openLogoutConfirm);
   const addToast = useToastStore((state) => state.addToast);
+  const isOffline = useToastStore((state) => state.isOffline);
   const updateUser = useUpdateUserMutation();
+  const [confirmOfflineClear, setConfirmOfflineClear] = useState(false);
 
   const savedTitleLanguage: UserTitleLanguage = viewer?.options?.titleLanguage ?? 'ROMAJI';
   const savedScoreFormat: ScoreFormat = viewer?.mediaListOptions?.scoreFormat ?? 'POINT_100';
@@ -67,6 +87,7 @@ export function SettingsPage() {
   );
   const [authError, setAuthError] = useState<string | null>(null);
   const preserveDraftRef = useRef(false);
+  const draftKey = viewer?.id ? `settings:${viewer.id}` : null;
 
   useEffect(() => {
     if (!viewer) {
@@ -83,12 +104,22 @@ export function SettingsPage() {
       return;
     }
 
+    const restored = draftKey ? readPendingDraft<PendingSettingsDraft>(draftKey) : null;
+    if (restored) {
+      setTitleLanguage(restored.titleLanguage);
+      setScoreFormat(restored.scoreFormat);
+      setDisplayAdultContent(restored.displayAdultContent);
+      setIncludeAdultContentInSearch(restored.includeAdultContentInSearch);
+      return;
+    }
+
     setTitleLanguage(savedTitleLanguage);
     setScoreFormat(savedScoreFormat);
     setDisplayAdultContent(savedDisplayAdult);
     setIncludeAdultContentInSearch(savedIncludeAdultInSearch);
   }, [
     viewer,
+    draftKey,
     savedTitleLanguage,
     savedScoreFormat,
     savedDisplayAdult,
@@ -124,6 +155,9 @@ export function SettingsPage() {
         includeAdultContentInSearch,
       });
       preserveDraftRef.current = false;
+      if (draftKey) {
+        clearPendingDraft(draftKey);
+      }
       addToast({ variant: 'success', message: 'AniList preferences updated.' });
     } catch (err) {
       if (err instanceof UnauthorizedError) {
@@ -136,7 +170,12 @@ export function SettingsPage() {
   };
 
   const handleClearCache = () => {
+    if (isOffline && !confirmOfflineClear) {
+      setConfirmOfflineClear(true);
+      return;
+    }
     queryClient.clear();
+    setConfirmOfflineClear(false);
     addToast({ variant: 'success', message: 'Local cache cleared.' });
   };
 
@@ -144,10 +183,10 @@ export function SettingsPage() {
     <section className="mx-auto max-w-2xl space-y-5 md:space-y-6">
       <button
         type="button"
-        onClick={() => navigate(-1)}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors md:hidden"
+        onClick={safeBack}
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] md:hidden"
       >
-        <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+        <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         Back
       </button>
 
@@ -178,7 +217,7 @@ export function SettingsPage() {
               type="button"
               aria-pressed={theme === 'light'}
               onClick={() => void setTheme('light')}
-              className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+              className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
                 theme === 'light'
                   ? 'text-[var(--text-primary)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
@@ -197,7 +236,7 @@ export function SettingsPage() {
               type="button"
               aria-pressed={theme === 'dark'}
               onClick={() => void setTheme('dark')}
-              className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+              className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
                 theme === 'dark'
                   ? 'text-[var(--text-primary)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
@@ -223,34 +262,117 @@ export function SettingsPage() {
             <p className="text-xs text-[var(--text-secondary)]">
               Clear cached feed and media metadata from memory without signing out.
             </p>
+            {isOffline ? (
+              <p className="mt-1 text-[11px] font-medium text-[var(--status-paused-text)]">
+                You are offline — clearing cached data will make previously loaded feeds unavailable until you reconnect.
+              </p>
+            ) : null}
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="self-start sm:self-auto"
-            onClick={handleClearCache}
-            leftIcon={<Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />}
-          >
-            Clear Cache
-          </Button>
+          {confirmOfflineClear ? (
+            <div className="flex shrink-0 items-center gap-2 self-start sm:self-auto">
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={handleClearCache}
+              >
+                Confirm Clear
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setConfirmOfflineClear(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="self-start sm:self-auto"
+              onClick={handleClearCache}
+              leftIcon={<Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />}
+            >
+              Clear Cache
+            </Button>
+          )}
         </div>
       </div>
+
+      {!accessToken ? (
+        <div className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-token-xs">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Guest Viewing Preferences
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Stored locally on this device while browsing without an AniList account.
+            </p>
+          </div>
+
+          <SelectDropdown
+            label="Preferred Titles"
+            value={guestTitleLanguage}
+            options={TITLE_LANGUAGES}
+            onChange={(nextLanguage) => void setGuestTitleLanguage(nextLanguage)}
+          />
+
+          <label className="flex min-h-10 items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-primary)]">
+            <input
+              type="checkbox"
+              checked={guestShowAdult}
+              onChange={(e) => void setGuestShowAdult(e.target.checked)}
+              className="h-4 w-4 accent-[var(--accent-primary)]"
+            />
+            <span>Show 18+ (Adult) content in Guest Mode</span>
+          </label>
+        </div>
+      ) : null}
 
       <form
         onSubmit={(e) => void handleSavePreferences(e)}
         className="space-y-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-token-xs"
       >
-        <div className="flex items-start gap-2.5">
-          <SlidersHorizontal
-            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]"
-            strokeWidth={1.75}
-          />
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              AniList Account Preferences
-            </h2>
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-start gap-2.5">
+            <SlidersHorizontal
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                AniList Account Preferences
+              </h2>
+            </div>
           </div>
+          {hasPreferenceChanges ? (
+            <span className="rounded-md bg-[var(--status-paused-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--status-paused-text)]">
+              Unsaved changes
+            </span>
+          ) : null}
         </div>
+
+        {!accessToken ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 text-xs text-[var(--text-secondary)]">
+            <span>
+              Sign in with AniList to customize and sync account-wide preferences.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                openLoginPrompt(
+                  'Connect your AniList account to update synced account preferences.',
+                  location.pathname + location.search,
+                )
+              }
+            >
+              Log in
+            </Button>
+          </div>
+        ) : null}
 
         {authError ? (
           <div
@@ -263,12 +385,20 @@ export function SettingsPage() {
               size="sm"
               variant="primary"
               leftIcon={<LogIn className="h-3.5 w-3.5" strokeWidth={1.75} />}
-              onClick={() =>
+              onClick={() => {
+                if (draftKey) {
+                  savePendingDraft<PendingSettingsDraft>(draftKey, {
+                    titleLanguage,
+                    scoreFormat,
+                    displayAdultContent,
+                    includeAdultContentInSearch,
+                  });
+                }
                 openLoginPrompt(
                   'Re-authenticate with AniList to save your preference changes.',
                   location.pathname + location.search,
-                )
-              }
+                );
+              }}
             >
               Log in again
             </Button>
