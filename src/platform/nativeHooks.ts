@@ -29,11 +29,34 @@ export function registerNativeLifecycle(options: NativeLifecycleOptions): () => 
     return () => {};
   }
 
+  let lastLaunchUrl: string | null = null;
+  let lastLaunchTimestamp = 0;
+
+  const dispatchDeepLink = (url: string) => {
+    const now = Date.now();
+    if (lastLaunchUrl === url && now - lastLaunchTimestamp < 3000) {
+      return;
+    }
+    lastLaunchUrl = url;
+    lastLaunchTimestamp = now;
+    options.onDeepLink?.(url);
+  };
+
+  void CapacitorApp.getLaunchUrl()
+    .then((launch) => {
+      if (launch?.url) {
+        dispatchDeepLink(launch.url);
+      }
+    })
+    .catch(() => {
+      // Ignore unsupported getLaunchUrl environments
+    });
+
   const urlListener = CapacitorApp.addListener(
     'appUrlOpen',
     (event: URLOpenListenerEvent) => {
       if (event.url) {
-        options.onDeepLink?.(event.url);
+        dispatchDeepLink(event.url);
       }
     },
   );

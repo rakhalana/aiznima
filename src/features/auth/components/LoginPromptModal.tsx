@@ -1,20 +1,54 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
+import { Capacitor } from '@capacitor/core';
 import { LogIn, ShieldCheck } from 'lucide-react';
 import { startAniListLogin } from '@/features/auth/services/oauth';
 import { useLoginPromptStore } from '@/features/auth/stores/useLoginPromptStore';
 import { BottomSheetOrModal } from '@/shared/components/BottomSheetOrModal';
 import { Button } from '@/shared/components/Button';
 import { hasOAuthConfig } from '@/shared/config/env';
+import { useAuthStore } from '@/shared/stores/useAuthStore';
 
 export function LoginPromptModal() {
   const isOpen = useLoginPromptStore((state) => state.isOpen);
   const reason = useLoginPromptStore((state) => state.reason);
   const returnTo = useLoginPromptStore((state) => state.returnTo);
   const closeLoginPrompt = useLoginPromptStore((state) => state.closeLoginPrompt);
+  const accessToken = useAuthStore((state) => state.accessToken);
 
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
   const configured = hasOAuthConfig();
+
+  useEffect(() => {
+    if (isOpen && accessToken) {
+      closeLoginPrompt();
+    }
+  }, [isOpen, accessToken, closeLoginPrompt]);
+
+  useEffect(() => {
+    setIsRedirecting(false);
+    setConfigError(null);
+
+    if (!isOpen || !Capacitor.isNativePlatform()) {
+      return undefined;
+    }
+
+    const browserListener = Browser.addListener('browserFinished', () => {
+      setIsRedirecting(false);
+    });
+    const appStateListener = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        setIsRedirecting(false);
+      }
+    });
+
+    return () => {
+      void browserListener.then((handle) => handle.remove());
+      void appStateListener.then((handle) => handle.remove());
+    };
+  }, [isOpen]);
 
   const handleLogin = async () => {
     setConfigError(null);
@@ -56,7 +90,7 @@ export function LoginPromptModal() {
             className="rounded-xl border border-amber-300/60 bg-[var(--status-paused-bg)] p-3 text-xs font-medium text-[var(--status-paused-text)]"
           >
             {configError ??
-              'VITE_ANILIST_CLIENT_ID is not set yet. Add your AniList Client ID in .env.local to enable OAuth sign-in.'}
+              'Sign-in is not configured in this build yet. You can continue browsing in Guest Mode.'}
           </div>
         ) : null}
 

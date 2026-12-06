@@ -36,19 +36,7 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <script>
-      try {
-        if (localStorage.getItem('aiznima:theme') === 'dark') {
-          document.documentElement.classList.add('dark');
-          var themeMeta = document.querySelector('meta[name="theme-color"]');
-          if (themeMeta) {
-            themeMeta.setAttribute('content', '#0B1120');
-          }
-        }
-      } catch {
-        // Ignore storage restrictions
-      }
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

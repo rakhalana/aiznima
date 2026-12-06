@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { platformStorage } from '@/platform';
+import { queryClient } from '@/shared/api/queryClient';
 import type { UserProfile } from '@/shared/api/types';
 
 const AUTH_STORAGE_KEY = 'aiznima:auth';
@@ -24,7 +25,7 @@ export interface AuthState {
   clearSessionExpiredFlag: () => void;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   accessToken: null,
   expiresAt: null,
   viewer: null,
@@ -62,10 +63,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   async setSession(accessToken: string, expiresInSeconds = DEFAULT_TOKEN_TTL_SECONDS) {
+    const previousToken = get().accessToken;
     const ttlMs = (expiresInSeconds > 0 ? expiresInSeconds : DEFAULT_TOKEN_TTL_SECONDS) * 1000;
     const expiresAt = Date.now() + ttlMs;
     const payload: StoredSession = { accessToken, expiresAt };
     await platformStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(payload));
+    if (previousToken !== accessToken) {
+      queryClient.clear();
+    }
     set({
       accessToken,
       expiresAt,
@@ -80,6 +85,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   async logout() {
     await platformStorage.removeItem(AUTH_STORAGE_KEY);
+    queryClient.clear();
     set({
       accessToken: null,
       expiresAt: null,

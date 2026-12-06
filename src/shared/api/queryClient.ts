@@ -5,7 +5,7 @@ import {
   NetworkError,
   RateLimitError,
   UnauthorizedError,
-} from './graphqlClient';
+} from './errors';
 
 function notifyRateLimit(error: unknown): void {
   if (error instanceof RateLimitError) {

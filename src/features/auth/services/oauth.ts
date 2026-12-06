@@ -3,7 +3,9 @@ import { env, hasOAuthConfig } from '@/shared/config/env';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 
 const OAUTH_STATE_KEY = 'aiznima:oauth_state';
+const OAUTH_STATE_TS_KEY = 'aiznima:oauth_state_ts';
 const OAUTH_RETURN_TO_KEY = 'aiznima:oauth_return_to';
+const OAUTH_STATE_TTL_MS = 15 * 60 * 1000;
 
 export function generateOAuthState(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -93,7 +95,14 @@ export function parseOAuthFragment(rawUrlOrHash: string): ParsedOAuthResult {
 }
 
 export function sanitizeReturnPath(path: string | null | undefined): string {
-  if (!path || !path.startsWith('/') || path.startsWith('//') || path.startsWith('/auth/callback')) {
+  if (
+    !path ||
+    !path.startsWith('/') ||
+    path.startsWith('//') ||
+    path.includes('\\') ||
+    /[\u0000-\u001F]/.test(path) ||
+    path.startsWith('/auth/callback')
+  ) {
     return '/';
   }
   return path;
@@ -113,6 +122,7 @@ export async function startAniListLogin(returnTo?: string): Promise<void> {
 
   await Promise.all([
     platformStorage.setItem(OAUTH_STATE_KEY, state),
+    platformStorage.setItem(OAUTH_STATE_TS_KEY, String(Date.now())),
     platformStorage.setItem(OAUTH_RETURN_TO_KEY, safeReturnTo),
   ]);
 
@@ -133,13 +143,15 @@ export type CompleteOAuthResult =
     };
 
 export async function completeOAuthLogin(rawUrlOrHash: string): Promise<CompleteOAuthResult> {
-  const [expectedState, storedReturnTo] = await Promise.all([
+  const [expectedState, storedStateTs, storedReturnTo] = await Promise.all([
     platformStorage.getItem(OAUTH_STATE_KEY),
+    platformStorage.getItem(OAUTH_STATE_TS_KEY),
     platformStorage.getItem(OAUTH_RETURN_TO_KEY),
   ]);
 
   await Promise.all([
     platformStorage.removeItem(OAUTH_STATE_KEY),
+    platformStorage.removeItem(OAUTH_STATE_TS_KEY),
     platformStorage.removeItem(OAUTH_RETURN_TO_KEY),
   ]);
 
@@ -157,7 +169,12 @@ export async function completeOAuthLogin(rawUrlOrHash: string): Promise<Complete
     };
   }
 
-  if (!expectedState || (parsed.state !== null && parsed.state !== expectedState)) {
+  const stateTimestamp = storedStateTs ? Number(storedStateTs) : null;
+  const isStateExpired =
+    stateTimestamp !== null &&
+    (!Number.isFinite(stateTimestamp) || Date.now() - stateTimestamp > OAUTH_STATE_TTL_MS);
+
+  if (!expectedState || isStateExpired || !parsed.state || parsed.state !== expectedState) {
     return {
       ok: false,
       returnTo,

@@ -92,6 +92,7 @@ describe('AniList OAuth Implicit Grant service', () => {
   it('sanitizes unsafe returnTo paths and throws friendly error if Client ID is missing', async () => {
     expect(sanitizeReturnPath('https://evil.com')).toBe('/');
     expect(sanitizeReturnPath('//evil.com')).toBe('/');
+    expect(sanitizeReturnPath('/\\evil.com')).toBe('/');
     expect(sanitizeReturnPath('/auth/callback')).toBe('/');
     expect(sanitizeReturnPath('/media/5')).toBe('/media/5');
 
@@ -104,5 +105,34 @@ describe('AniList OAuth Implicit Grant service', () => {
       vi.unstubAllEnvs();
       vi.resetModules();
     }
+  });
+
+  it('rejects callback without state when state exists and rejects expired OAuth state TTL', async () => {
+    window.localStorage.setItem('aiznima:oauth_state', 'expected-123');
+    window.localStorage.setItem('aiznima:oauth_return_to', '/my-list');
+
+    const strippedState = await completeOAuthLogin(
+      'https://aiznima.pages.dev/auth/callback#access_token=tok-ok&expires_in=3600',
+    );
+    expect(strippedState).toMatchObject({
+      ok: false,
+      reason: 'state_mismatch',
+      returnTo: '/my-list',
+    });
+
+    // Expired timestamp (> 15m) triggers state_mismatch even with matching state
+    window.localStorage.setItem('aiznima:oauth_state', 'expected-456');
+    window.localStorage.setItem('aiznima:oauth_state_ts', String(Date.now() - 20 * 60 * 1000));
+    window.localStorage.setItem('aiznima:oauth_return_to', '/settings');
+
+    const expiredState = await completeOAuthLogin(
+      'https://aiznima.pages.dev/auth/callback#access_token=tok-ok&state=expected-456',
+    );
+    expect(expiredState).toMatchObject({
+      ok: false,
+      reason: 'state_mismatch',
+      returnTo: '/settings',
+    });
+    expect(window.localStorage.getItem('aiznima:oauth_state_ts')).toBeNull();
   });
 });

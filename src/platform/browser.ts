@@ -1,7 +1,20 @@
 import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 
+export function isSafeHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
+  if (!isSafeHttpUrl(url)) {
+    return;
+  }
+
   if (Capacitor.isNativePlatform()) {
     await Browser.open({ url });
     return;
@@ -11,6 +24,10 @@ export async function openExternalUrl(url: string): Promise<void> {
 }
 
 export async function openOAuthUrl(url: string): Promise<void> {
+  if (!isSafeHttpUrl(url)) {
+    throw new Error('Blocked unsafe external OAuth URL.');
+  }
+
   if (Capacitor.isNativePlatform()) {
     await Browser.open({
       url,

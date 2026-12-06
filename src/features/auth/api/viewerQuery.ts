@@ -8,6 +8,7 @@ export const USER_PROFILE_FIELDS = `
   id
   name
   about(asHtml: true)
+  aboutRaw: about(asHtml: false)
   avatar {
     large
     medium
@@ -24,6 +25,12 @@ export const USER_PROFILE_FIELDS = `
   mediaListOptions {
     scoreFormat
     rowOrder
+    animeList {
+      customLists
+    }
+    mangaList {
+      customLists
+    }
   }
   statistics {
     anime {
@@ -105,7 +112,7 @@ interface ViewerResponse {
   Viewer: UserProfile;
 }
 
-export function useViewerQuery() {
+export function useViewerQuery(options?: { enabled?: boolean }) {
   const accessToken = useAuthStore((state) => state.accessToken);
   const isHydrated = useAuthStore((state) => state.isHydrated);
   const setViewer = useAuthStore((state) => state.setViewer);
@@ -113,7 +120,7 @@ export function useViewerQuery() {
   const query = useQuery({
     queryKey: ['viewer', accessToken],
     queryFn: ({ signal }) => anilistRequest<ViewerResponse>(VIEWER_QUERY, undefined, { signal }),
-    enabled: Boolean(isHydrated && accessToken),
+    enabled: Boolean(isHydrated && accessToken) && (options?.enabled ?? true),
     staleTime: 5 * 60 * 1000,
   });
 
