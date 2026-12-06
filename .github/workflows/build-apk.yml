@@ -71,6 +71,9 @@ jobs:
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             RAW_TAG="${GITHUB_REF#refs/tags/v}"
@@ -82,12 +85,19 @@ jobs:
           echo "AIZNIMA_VERSION_NAME=${CLEAN_VERSION}" >> "$GITHUB_ENV"
           echo "AIZNIMA_VERSION_CODE=${GITHUB_RUN_NUMBER:-1}" >> "$GITHUB_ENV"
 
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASS" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASS" ]; then
+              echo "Error: Tagged release builds require ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASS secrets." >&2
+              exit 1
+            fi
+          fi
+
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
             echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
             echo "Keystore decoded from GitHub Secrets."
           else
-            echo "ANDROID_KEYSTORE_BASE64 not configured; falling back to debug signing."
+            echo "ANDROID_KEYSTORE_BASE64 not configured; falling back to debug signing for manual workflow_dispatch build."
           fi
 
       - name: Build Android Release APK
