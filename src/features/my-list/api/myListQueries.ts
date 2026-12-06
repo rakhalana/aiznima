@@ -10,6 +10,7 @@ import type {
   MediaDetail,
   MediaListCollection,
   MediaListEntry,
+  MediaListStatus,
   MediaType,
   SaveMediaListEntryInput,
 } from '@/shared/api/types';
@@ -24,6 +25,7 @@ const MEDIA_LIST_ENTRY_FIELDS = `
   repeat
   private
   notes
+  customLists
   startedAt {
     year
     month
@@ -79,6 +81,7 @@ export const SAVE_MEDIA_LIST_ENTRY_MUTATION = `
     $repeat: Int
     $private: Boolean
     $notes: String
+    $customLists: [String]
     $startedAt: FuzzyDateInput
     $completedAt: FuzzyDateInput
   ) {
@@ -92,6 +95,7 @@ export const SAVE_MEDIA_LIST_ENTRY_MUTATION = `
       repeat: $repeat
       private: $private
       notes: $notes
+      customLists: $customLists
       startedAt: $startedAt
       completedAt: $completedAt
     ) {
@@ -230,10 +234,10 @@ export function usePublicUserListQuery(
   });
 }
 
-function patchProgressInCollection(
+function patchEntryInCollection(
   collection: MediaListCollection | undefined,
   entryId: number,
-  nextProgress: number,
+  patch: { progress?: number; status?: MediaListStatus | null },
 ): MediaListCollection | undefined {
   if (!collection) {
     return collection;
@@ -244,10 +248,32 @@ function patchProgressInCollection(
     lists: collection.lists.map((group) => ({
       ...group,
       entries: group.entries.map((entry) =>
-        entry.id === entryId ? { ...entry, progress: nextProgress } : entry,
+        entry.id === entryId
+          ? {
+              ...entry,
+              ...(patch.progress !== undefined ? { progress: patch.progress } : {}),
+              ...(patch.status !== undefined ? { status: patch.status } : {}),
+            }
+          : entry,
       ),
     })),
   };
+}
+
+function findEntryInCollection(
+  collection: MediaListCollection | undefined,
+  entryId: number,
+): MediaListEntry | undefined {
+  if (!collection) {
+    return undefined;
+  }
+  for (const group of collection.lists) {
+    const found = group.entries.find((entry) => entry.id === entryId);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
 }
 
 function removeEntryInCollection(
@@ -288,6 +314,7 @@ function syncMediaDetailCache(
               repeat: entry.repeat,
               private: entry.private,
               notes: entry.notes,
+              customLists: entry.customLists,
               startedAt: entry.startedAt,
               completedAt: entry.completedAt,
               updatedAt: entry.updatedAt,
@@ -303,34 +330,58 @@ export function useUpdateProgressMutation(userId: number | undefined, type: Medi
   const key = myListQueryKey(userId, type);
 
   return useMutation({
-    mutationFn: async (vars: { entryId: number; mediaId: number; progress: number }) => {
+    mutationFn: async (vars: {
+      entryId: number;
+      mediaId: number;
+      progress: number;
+      status?: MediaListStatus;
+    }) => {
+      const payload: Record<string, unknown> = {
+        id: vars.entryId,
+        mediaId: vars.mediaId,
+        progress: vars.progress,
+      };
+      if (vars.status !== undefined) {
+        payload.status = vars.status;
+      }
+
       const raw = await anilistRequest<SaveMediaListEntryRaw>(
         SAVE_MEDIA_LIST_ENTRY_MUTATION,
-        {
-          id: vars.entryId,
-          mediaId: vars.mediaId,
-          progress: vars.progress,
-        },
+        payload,
       );
       return raw.SaveMediaListEntry;
     },
     async onMutate(vars) {
       await queryClient.cancelQueries({ queryKey: key });
-      const previous = queryClient.getQueryData<MediaListCollection>(key);
+      const currentCollection = queryClient.getQueryData<MediaListCollection>(key);
+      const prevEntry = findEntryInCollection(currentCollection, vars.entryId);
       queryClient.setQueryData<MediaListCollection | undefined>(key, (old) =>
-        patchProgressInCollection(old, vars.entryId, vars.progress),
+        patchEntryInCollection(old, vars.entryId, {
+          progress: vars.progress,
+          ...(vars.status !== undefined ? { status: vars.status } : {}),
+        }),
       );
-      return { previous };
+      return {
+        entryId: vars.entryId,
+        prevProgress: prevEntry?.progress ?? null,
+        prevStatus: prevEntry?.status,
+      };
     },
     onError(_err, _vars, context) {
-      if (context?.previous) {
-        queryClient.setQueryData(key, context.previous);
+      if (context && context.prevProgress !== null) {
+        queryClient.setQueryData<MediaListCollection | undefined>(key, (old) =>
+          patchEntryInCollection(old, context.entryId, {
+            progress: context.prevProgress!,
+            ...(context.prevStatus !== undefined ? { status: context.prevStatus } : {}),
+          }),
+        );
       }
     },
     onSuccess(saved) {
       syncMediaDetailCache(queryClient, saved.mediaId, saved);
       void queryClient.invalidateQueries({ queryKey: ['my-list'] });
       void queryClient.invalidateQueries({ queryKey: ['viewer'] });
+      void queryClient.invalidateQueries({ queryKey: ['viewer-deep-stats'] });
       void queryClient.invalidateQueries({ queryKey: ['discover'] });
       void queryClient.invalidateQueries({ queryKey: ['search'] });
     },
@@ -352,6 +403,7 @@ export function useSaveMediaListEntryMutation() {
       syncMediaDetailCache(queryClient, saved.mediaId, saved);
       void queryClient.invalidateQueries({ queryKey: ['my-list'] });
       void queryClient.invalidateQueries({ queryKey: ['viewer'] });
+      void queryClient.invalidateQueries({ queryKey: ['viewer-deep-stats'] });
       void queryClient.invalidateQueries({ queryKey: ['discover'] });
       void queryClient.invalidateQueries({ queryKey: ['search'] });
     },
@@ -379,6 +431,7 @@ export function useDeleteMediaListEntryMutation() {
       syncMediaDetailCache(queryClient, vars.mediaId, null);
       void queryClient.invalidateQueries({ queryKey: ['my-list'] });
       void queryClient.invalidateQueries({ queryKey: ['viewer'] });
+      void queryClient.invalidateQueries({ queryKey: ['viewer-deep-stats'] });
       void queryClient.invalidateQueries({ queryKey: ['discover'] });
       void queryClient.invalidateQueries({ queryKey: ['search'] });
     },

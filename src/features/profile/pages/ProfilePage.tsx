@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import { BarChart3, LayoutGrid, Search } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthGuard } from '@/app/layouts/AuthGuard';
+import { useViewerQuery } from '@/features/auth/api/viewerQuery';
 import { EditProfileModal } from '@/features/profile/components/EditProfileModal';
 import { ProfileDeepStatsPanel } from '@/features/profile/components/ProfileDeepStatsPanel';
 import { ProfileHeaderAndStats } from '@/features/profile/components/ProfileHeaderAndStats';
+import { NetworkError } from '@/shared/api/graphqlClient';
 import type { ScoreFormat } from '@/shared/api/types';
 import { Button } from '@/shared/components/Button';
+import { SegmentedTabs } from '@/shared/components/SegmentedTabs';
 import { DetailSkeleton } from '@/shared/components/Skeleton';
+import { ErrorState } from '@/shared/components/StateFeedback';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
 import { useIsAdultFilter } from '@/shared/hooks/useIsAdultFilter';
 import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLanguage';
@@ -17,11 +21,38 @@ type ProfileTab = 'OVERVIEW' | 'DEEP_STATS';
 
 function AuthenticatedProfileContent() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const viewer = useAuthStore((state) => state.viewer);
+  const viewerQuery = useViewerQuery({ enabled: !viewer });
   const { allowAdult } = useIsAdultFilter();
   const preferredLanguage = usePreferredTitleLanguage();
   const [editOpen, setEditOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<ProfileTab>('OVERVIEW');
+
+  const activeTab: ProfileTab =
+    searchParams.get('tab') === 'DEEP_STATS' ? 'DEEP_STATS' : 'OVERVIEW';
+  const setActiveTab = (nextTab: ProfileTab) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === 'OVERVIEW') {
+      nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', nextTab);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  if (!viewer && viewerQuery.isError) {
+    return (
+      <ErrorState
+        isOffline={viewerQuery.error instanceof NetworkError}
+        message={
+          viewerQuery.error instanceof Error
+            ? viewerQuery.error.message
+            : 'Unable to load your AniList profile.'
+        }
+        onRetry={() => void viewerQuery.refetch()}
+      />
+    );
+  }
 
   if (!viewer) {
     return <DetailSkeleton />;
@@ -31,40 +62,23 @@ function AuthenticatedProfileContent() {
     viewer.mediaListOptions?.scoreFormat ?? 'POINT_100';
 
   const tabBar = (
-    <div
-      role="tablist"
-      aria-label="Profile sections"
-      className="inline-flex rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
-    >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={activeTab === 'OVERVIEW'}
-        onClick={() => setActiveTab('OVERVIEW')}
-        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-crisp ${
-          activeTab === 'OVERVIEW'
-            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-        }`}
-      >
-        <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-        Overview
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={activeTab === 'DEEP_STATS'}
-        onClick={() => setActiveTab('DEEP_STATS')}
-        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-crisp ${
-          activeTab === 'DEEP_STATS'
-            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-        }`}
-      >
-        <BarChart3 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-        Deep Stats
-      </button>
-    </div>
+    <SegmentedTabs
+      ariaLabel="Profile sections"
+      value={activeTab}
+      onChange={setActiveTab}
+      options={[
+        {
+          value: 'OVERVIEW',
+          label: 'Overview',
+          icon: <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />,
+        },
+        {
+          value: 'DEEP_STATS',
+          label: 'Deep Stats',
+          icon: <BarChart3 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />,
+        },
+      ]}
+    />
   );
 
   return (

@@ -54,16 +54,19 @@ function renderProfileRoute(initialEntry = '/profile') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[initialEntry]}>
-        <Routes>
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/search" element={<SearchRedirectEcho />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return {
+    queryClient,
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <Routes>
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/search" element={<SearchRedirectEcho />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ),
+  };
 }
 
 describe('ProfilePage', () => {
@@ -374,5 +377,91 @@ describe('ProfilePage', () => {
     // Switch to Manga deep stats
     fireEvent.click(screen.getByRole('tab', { name: 'Manga' }));
     expect(await screen.findByText('Naoki Urasawa')).toBeInTheDocument();
+  });
+
+  it('preserves aboutRaw markdown, omits unmodified about when editing profileColor, and updates viewer query cache', async () => {
+    const viewer = makeUser({
+      name: 'MarkdownHero',
+      aboutRaw: '**Hero** of the party',
+    });
+    useAuthStore.setState({
+      accessToken: 'token-md',
+      expiresAt: Date.now() + 60_000,
+      viewer,
+    });
+
+    const updatedViewer = makeUser({
+      name: 'MarkdownHero',
+      aboutRaw: '**Hero** of the party',
+      options: {
+        titleLanguage: 'ROMAJI',
+        displayAdultContent: false,
+        includeAdultContentInSearch: false,
+        profileColor: 'purple',
+      },
+    });
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ data: { UpdateUser: updatedViewer } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { queryClient } = renderProfileRoute('/profile');
+    fireEvent.click(screen.getByRole('button', { name: /edit profile/i }));
+
+    const bioInput = screen.getByPlaceholderText(/write a short bio/i) as HTMLTextAreaElement;
+    expect(bioInput.value).toBe('**Hero** of the party');
+
+    // Change only profileColor without touching bio -> about must not be sent
+    fireEvent.click(screen.getByRole('button', { name: 'Purple' }));
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /^edit profile$/i })).not.toBeInTheDocument();
+    });
+
+    const requestInit = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+    const body = JSON.parse(String(requestInit?.body)) as {
+      variables: Record<string, unknown>;
+    };
+    expect(body.variables).toEqual({ profileColor: 'purple' });
+    expect(queryClient.getQueryData(['viewer', 'token-md'])).toEqual({
+      Viewer: updatedViewer,
+    });
+  });
+
+  it('shows ErrorState with Retry when accessToken exists, viewer is null, and useViewerQuery fails', async () => {
+    useAuthStore.setState({
+      accessToken: 'token-broken',
+      expiresAt: Date.now() + 60_000,
+      viewer: null,
+    });
+
+    let shouldFail = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => {
+        if (shouldFail) {
+          return new Response(JSON.stringify({ errors: [{ message: 'Viewer fetch failed' }] }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({ data: { Viewer: makeUser({ name: 'RecoveredViewer' }) } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+
+    renderProfileRoute('/profile');
+    expect(await screen.findByText(/viewer fetch failed/i)).toBeInTheDocument();
+
+    shouldFail = false;
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(await screen.findByRole('heading', { name: 'RecoveredViewer' })).toBeInTheDocument();
   });
 });

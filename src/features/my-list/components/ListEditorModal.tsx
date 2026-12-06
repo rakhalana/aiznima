@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { LogIn, Trash2 } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { useLoginPromptStore } from '@/features/auth/stores/useLoginPromptStore';
@@ -21,15 +21,36 @@ import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLangu
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { useToastStore } from '@/shared/stores/useToastStore';
 import {
+  formatFuzzyDate,
   formatListStatusLabel,
   formatMediaTitle,
 } from '@/shared/utils/formatters';
+import {
+  clearPendingDraft,
+  readPendingDraft,
+  savePendingDraft,
+} from '@/shared/utils/pendingDraft';
 
 interface ListEditorModalProps {
   open: boolean;
   onClose: () => void;
   media: MediaSummary;
   entry: MediaListEntrySummary | null | undefined;
+}
+
+interface PendingListEditorDraft {
+  status: MediaListStatus;
+  scoreInput: string;
+  progressInput: string;
+  progressVolumesInput: string;
+  repeatInput: string;
+  startedAt: string;
+  completedAt: string;
+  clearedStartedAt: boolean;
+  clearedCompletedAt: boolean;
+  notes: string;
+  isPrivate: boolean;
+  selectedCustomLists: string[];
 }
 
 const ALL_STATUSES: MediaListStatus[] = [
@@ -46,7 +67,7 @@ const SCORE_CONFIG: Record<
   { max: number; step: number; label: string }
 > = {
   POINT_100: { max: 100, step: 1, label: 'Score (0 – 100)' },
-  POINT_10_DECIMAL: { max: 10, step: 0.5, label: 'Score (0.0 – 10.0)' },
+  POINT_10_DECIMAL: { max: 10, step: 0.1, label: 'Score (0.0 – 10.0)' },
   POINT_10: { max: 10, step: 1, label: 'Score (0 – 10)' },
   POINT_5: { max: 5, step: 1, label: 'Score (0 – 5)' },
   POINT_3: { max: 3, step: 1, label: 'Rating (1 – 3)' },
@@ -58,6 +79,16 @@ const POINT_3_LABELS: Record<number, string> = {
   2: '2 · Okay',
   3: '3 · Liked',
 };
+
+const EMPTY_FUZZY_DATE: FuzzyDate = { year: null, month: null, day: null };
+
+function hasAnyFuzzyDatePart(date: FuzzyDate | null | undefined): boolean {
+  return Boolean(date && (date.year || date.month || date.day));
+}
+
+function isPartialFuzzyDate(date: FuzzyDate | null | undefined): boolean {
+  return hasAnyFuzzyDatePart(date) && !(date?.year && date?.month && date?.day);
+}
 
 function fuzzyToInputValue(date: FuzzyDate | null | undefined): string {
   if (!date?.year || !date.month || !date.day) {
@@ -79,9 +110,23 @@ function clampInitialScore(rawScore: number | null | undefined, format: ScoreFor
   if (!rawScore || rawScore <= 0) return 0;
   const max = SCORE_CONFIG[format].max;
   if (rawScore > max && max <= 10) {
+    if (format === 'POINT_10_DECIMAL') {
+      return Math.min(max, Math.round(rawScore) / 10);
+    }
     return Math.min(max, Math.round((rawScore / 100) * max));
   }
   return Math.min(max, rawScore);
+}
+
+function extractInitialCustomLists(
+  customListsMap: Record<string, boolean> | null | undefined,
+): string[] {
+  if (!customListsMap) {
+    return [];
+  }
+  return Object.entries(customListsMap)
+    .filter(([, enabled]) => Boolean(enabled))
+    .map(([name]) => name);
 }
 
 export function ListEditorModal({
@@ -90,6 +135,8 @@ export function ListEditorModal({
   media,
   entry,
 }: ListEditorModalProps) {
+  const formId = useId();
+  const dateErrorId = useId();
   const location = useLocation();
   const viewer = useAuthStore((state) => state.viewer);
   const openLoginPrompt = useLoginPromptStore((state) => state.openLoginPrompt);
@@ -99,35 +146,66 @@ export function ListEditorModal({
   const scoreFormat: ScoreFormat = viewer?.mediaListOptions?.scoreFormat ?? 'POINT_100';
   const scoreMeta = SCORE_CONFIG[scoreFormat];
   const maxProgress = media.type === 'MANGA' ? media.chapters : media.episodes;
+  const availableCustomLists =
+    (media.type === 'MANGA'
+      ? viewer?.mediaListOptions?.mangaList?.customLists
+      : viewer?.mediaListOptions?.animeList?.customLists) ?? [];
+  const draftStorageKey = `list-editor:${media.id}`;
 
   const [status, setStatus] = useState<MediaListStatus>('CURRENT');
-  const [progress, setProgress] = useState(0);
-  const [progressVolumes, setProgressVolumes] = useState(0);
-  const [score, setScore] = useState(0);
-  const [repeat, setRepeat] = useState(0);
+  const [scoreInput, setScoreInput] = useState('0');
+  const [progressInput, setProgressInput] = useState('0');
+  const [progressVolumesInput, setProgressVolumesInput] = useState('0');
+  const [repeatInput, setRepeatInput] = useState('0');
   const [startedAt, setStartedAt] = useState('');
   const [completedAt, setCompletedAt] = useState('');
+  const [clearedStartedAt, setClearedStartedAt] = useState(false);
+  const [clearedCompletedAt, setClearedCompletedAt] = useState(false);
   const [notes, setNotes] = useState('');
   const [isPrivate, setIsPrivate] = useState(false);
+  const [selectedCustomLists, setSelectedCustomLists] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
+  const [formErrorMessage, setFormErrorMessage] = useState<string | null>(null);
 
   const saveMutation = useSaveMediaListEntryMutation();
   const deleteMutation = useDeleteMediaListEntryMutation();
 
   useEffect(() => {
     if (!open) return;
-    setStatus(entry?.status ?? 'CURRENT');
-    setProgress(entry?.progress ?? 0);
-    setProgressVolumes(entry?.progressVolumes ?? 0);
-    setScore(clampInitialScore(entry?.score, scoreFormat));
-    setRepeat(entry?.repeat ?? 0);
-    setStartedAt(fuzzyToInputValue(entry?.startedAt));
-    setCompletedAt(fuzzyToInputValue(entry?.completedAt));
-    setNotes(entry?.notes ?? '');
-    setIsPrivate(Boolean(entry?.private));
+
+    const restored = readPendingDraft<PendingListEditorDraft>(draftStorageKey);
+    if (restored) {
+      setStatus(restored.status);
+      setScoreInput(restored.scoreInput);
+      setProgressInput(restored.progressInput);
+      setProgressVolumesInput(restored.progressVolumesInput);
+      setRepeatInput(restored.repeatInput);
+      setStartedAt(restored.startedAt);
+      setCompletedAt(restored.completedAt);
+      setClearedStartedAt(restored.clearedStartedAt);
+      setClearedCompletedAt(restored.clearedCompletedAt);
+      setNotes(restored.notes);
+      setIsPrivate(restored.isPrivate);
+      setSelectedCustomLists(restored.selectedCustomLists);
+    } else {
+      setStatus(entry?.status ?? 'CURRENT');
+      setScoreInput(String(clampInitialScore(entry?.score, scoreFormat)));
+      setProgressInput(String(entry?.progress ?? 0));
+      setProgressVolumesInput(String(entry?.progressVolumes ?? 0));
+      setRepeatInput(String(entry?.repeat ?? 0));
+      setStartedAt(fuzzyToInputValue(entry?.startedAt));
+      setCompletedAt(fuzzyToInputValue(entry?.completedAt));
+      setClearedStartedAt(false);
+      setClearedCompletedAt(false);
+      setNotes(entry?.notes ?? '');
+      setIsPrivate(Boolean(entry?.private));
+      setSelectedCustomLists(extractInitialCustomLists(entry?.customLists));
+    }
+
     setConfirmDelete(false);
     setAuthErrorMessage(null);
+    setFormErrorMessage(null);
     // Only reset draft when opening the modal or switching the target entry/media (AF-02).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, media.id, entry?.id]);
@@ -135,24 +213,104 @@ export function ListEditorModal({
   const title = formatMediaTitle(media.title, preferredLanguage);
   const isBusy = saveMutation.isPending || deleteMutation.isPending;
 
+  const parsedScore = Number.parseFloat(scoreInput);
+  const normalizedScore =
+    scoreInput.trim() === '' || Number.isNaN(parsedScore) ? 0 : parsedScore;
+  const parsedProgress = Number.parseInt(progressInput, 10);
+  const parsedVolumes = Number.parseInt(progressVolumesInput, 10);
+  const parsedRepeat = Number.parseInt(repeatInput, 10);
+
+  const hasDateOrderError = Boolean(startedAt && completedAt && completedAt < startedAt);
+  const hasScoreError =
+    scoreFormat !== 'POINT_3' &&
+    scoreInput.trim() !== '' &&
+    (Number.isNaN(parsedScore) || parsedScore < 0 || parsedScore > scoreMeta.max);
+
+  const handleRequestReAuth = () => {
+    savePendingDraft<PendingListEditorDraft>(draftStorageKey, {
+      status,
+      scoreInput,
+      progressInput,
+      progressVolumesInput,
+      repeatInput,
+      startedAt,
+      completedAt,
+      clearedStartedAt,
+      clearedCompletedAt,
+      notes,
+      isPrivate,
+      selectedCustomLists,
+    });
+    openLoginPrompt(
+      'Re-authenticate with AniList to save your draft.',
+      location.pathname + location.search,
+    );
+  };
+
+  const handleClose = () => {
+    clearPendingDraft(draftStorageKey);
+    onClose();
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setAuthErrorMessage(null);
+    setFormErrorMessage(null);
+
+    if (hasScoreError) {
+      setFormErrorMessage(`Score must be between 0 and ${scoreMeta.max}.`);
+      return;
+    }
+    if (hasDateOrderError) {
+      setFormErrorMessage('Finish date cannot be earlier than start date.');
+      return;
+    }
+
+    const safeProgress = Math.max(0, Number.isNaN(parsedProgress) ? 0 : parsedProgress);
+    const boundedProgress = maxProgress ? Math.min(maxProgress, safeProgress) : safeProgress;
+    const safeVolumes = Math.max(0, Number.isNaN(parsedVolumes) ? 0 : parsedVolumes);
+    const boundedVolumes =
+      media.type === 'MANGA' && media.volumes
+        ? Math.min(media.volumes, safeVolumes)
+        : safeVolumes;
+    const safeRepeat = Math.max(0, Number.isNaN(parsedRepeat) ? 0 : parsedRepeat);
+
+    const parsedStart = inputValueToFuzzy(startedAt);
+    const parsedEnd = inputValueToFuzzy(completedAt);
+    const hadExistingStart = hasAnyFuzzyDatePart(entry?.startedAt);
+    const hadExistingEnd = hasAnyFuzzyDatePart(entry?.completedAt);
+
+    const startedAtPayload = parsedStart
+      ? parsedStart
+      : clearedStartedAt || (hadExistingStart && !isPartialFuzzyDate(entry?.startedAt))
+        ? EMPTY_FUZZY_DATE
+        : undefined;
+    const completedAtPayload = parsedEnd
+      ? parsedEnd
+      : clearedCompletedAt || (hadExistingEnd && !isPartialFuzzyDate(entry?.completedAt))
+        ? EMPTY_FUZZY_DATE
+        : undefined;
+
+    const trimmedNotes = notes.trim();
+    const notesPayload =
+      trimmedNotes.length > 0 || entry?.id ? trimmedNotes : undefined;
 
     try {
       await saveMutation.mutateAsync({
         id: entry?.id,
         mediaId: media.id,
         status,
-        score,
-        progress: Math.max(0, progress),
-        progressVolumes: media.type === 'MANGA' ? Math.max(0, progressVolumes) : undefined,
-        repeat: Math.max(0, repeat),
+        score: Math.max(0, Math.min(scoreMeta.max, normalizedScore)),
+        progress: boundedProgress,
+        progressVolumes: media.type === 'MANGA' ? boundedVolumes : undefined,
+        repeat: safeRepeat,
         private: isPrivate,
-        notes: notes.trim() || undefined,
-        startedAt: inputValueToFuzzy(startedAt),
-        completedAt: inputValueToFuzzy(completedAt),
+        notes: notesPayload,
+        customLists: availableCustomLists.length > 0 ? selectedCustomLists : undefined,
+        startedAt: startedAtPayload,
+        completedAt: completedAtPayload,
       });
+      clearPendingDraft(draftStorageKey);
       addToast({ variant: 'success', message: `Saved "${title}" to your list.` });
       onClose();
     } catch (err) {
@@ -161,6 +319,10 @@ export function ListEditorModal({
         setAuthErrorMessage(
           'Your session expired. Log in again below without closing this editor.',
         );
+      } else {
+        setFormErrorMessage(
+          err instanceof Error ? err.message : 'Unable to save changes. Please try again.',
+        );
       }
     }
   };
@@ -168,6 +330,7 @@ export function ListEditorModal({
   const handleDelete = async () => {
     if (!entry?.id) return;
     setAuthErrorMessage(null);
+    setFormErrorMessage(null);
 
     try {
       await deleteMutation.mutateAsync({
@@ -176,6 +339,7 @@ export function ListEditorModal({
         type: media.type,
         userId: viewer?.id,
       });
+      clearPendingDraft(draftStorageKey);
       addToast({ variant: 'info', message: `Removed "${title}" from your list.` });
       onClose();
     } catch (err) {
@@ -183,17 +347,96 @@ export function ListEditorModal({
         setAuthErrorMessage(
           'Your session expired. Log in again below without closing this editor.',
         );
+      } else {
+        setFormErrorMessage(
+          err instanceof Error ? err.message : 'Unable to delete entry. Please try again.',
+        );
       }
     }
   };
 
+  const stepProgress = (delta: number) => {
+    const base = Number.isNaN(parsedProgress) ? 0 : Math.max(0, parsedProgress);
+    const next = Math.max(0, base + delta);
+    setProgressInput(String(maxProgress ? Math.min(maxProgress, next) : next));
+  };
+
+  const partialStartLabel =
+    !startedAt && !clearedStartedAt && isPartialFuzzyDate(entry?.startedAt)
+      ? formatFuzzyDate(entry?.startedAt)
+      : null;
+  const partialEndLabel =
+    !completedAt && !clearedCompletedAt && isPartialFuzzyDate(entry?.completedAt)
+      ? formatFuzzyDate(entry?.completedAt)
+      : null;
+
+  const footerContent = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {entry?.id ? (
+        confirmDelete ? (
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              isLoading={deleteMutation.isPending}
+              onClick={() => void handleDelete()}
+            >
+              Confirm Delete
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isBusy}
+              onClick={() => setConfirmDelete(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            variant="danger"
+            size="sm"
+            disabled={isBusy}
+            onClick={() => setConfirmDelete(true)}
+            leftIcon={<Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />}
+          >
+            Delete Entry
+          </Button>
+        )
+      ) : (
+        <span />
+      )}
+
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="ghost" disabled={isBusy} onClick={handleClose}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          form={formId}
+          variant="primary"
+          isLoading={saveMutation.isPending}
+        >
+          Save Entry
+        </Button>
+      </div>
+    </div>
+  );
+
+  const inputClassName =
+    'tabular-nums h-10 w-full rounded-[10px] border border-[var(--border-input)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--text-primary)] shadow-token-xs focus-visible:outline-none focus-visible:border-[var(--border-focus)] focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]';
+
   return (
     <BottomSheetOrModal
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title={entry ? 'Edit List Entry' : 'Add to List'}
+      footer={footerContent}
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <p className="text-xs font-semibold text-[var(--text-secondary)]">{title}</p>
 
         {authErrorMessage ? (
@@ -207,15 +450,19 @@ export function ListEditorModal({
               size="sm"
               variant="primary"
               leftIcon={<LogIn className="h-3.5 w-3.5" strokeWidth={1.75} />}
-              onClick={() =>
-                openLoginPrompt(
-                  'Re-authenticate with AniList to save your draft.',
-                  location.pathname + location.search,
-                )
-              }
+              onClick={handleRequestReAuth}
             >
               Log in again
             </Button>
+          </div>
+        ) : null}
+
+        {formErrorMessage ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200/70 bg-[var(--error-bg)] p-3 text-xs font-medium text-[var(--error-text)]"
+          >
+            {formErrorMessage}
           </div>
         ) : null}
 
@@ -233,12 +480,12 @@ export function ListEditorModal({
           {scoreFormat === 'POINT_3' ? (
             <SelectDropdown
               label={scoreMeta.label}
-              value={String(score)}
+              value={String(Math.round(normalizedScore))}
               options={[0, 1, 2, 3].map((val) => ({
                 value: String(val),
                 label: POINT_3_LABELS[val],
               }))}
-              onChange={(nextScore) => setScore(Number(nextScore))}
+              onChange={(nextScore) => setScoreInput(nextScore)}
             />
           ) : (
             <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
@@ -248,12 +495,18 @@ export function ListEditorModal({
                 min={0}
                 max={scoreMeta.max}
                 step={scoreMeta.step}
-                value={score}
-                onChange={(e) => {
-                  const val = Number.parseFloat(e.target.value);
-                  setScore(Number.isNaN(val) ? 0 : Math.max(0, Math.min(scoreMeta.max, val)));
+                value={scoreInput}
+                aria-invalid={hasScoreError || undefined}
+                onChange={(e) => setScoreInput(e.target.value)}
+                onBlur={() => {
+                  if (scoreInput.trim() === '' || Number.isNaN(parsedScore)) {
+                    setScoreInput('0');
+                  } else {
+                    const clamped = Math.max(0, Math.min(scoreMeta.max, parsedScore));
+                    setScoreInput(String(clamped));
+                  }
                 }}
-                className="tabular-nums h-10 w-full rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--text-primary)] shadow-token-xs focus-visible:outline-none focus-visible:border-[var(--accent-primary)] focus-visible:ring-2 focus-visible:ring-blue-500/20"
+                className={inputClassName}
               />
             </label>
           )}
@@ -281,8 +534,8 @@ export function ListEditorModal({
                 variant="secondary"
                 size="sm"
                 aria-label="Decrease progress"
-                onClick={() => setProgress((prev) => Math.max(0, prev - 1))}
-                className="h-10 w-9 shrink-0 px-0!"
+                onClick={() => stepProgress(-1)}
+                className="h-10 w-10 shrink-0 px-0!"
               >
                 -
               </Button>
@@ -291,25 +544,22 @@ export function ListEditorModal({
                 type="number"
                 min={0}
                 max={maxProgress ?? undefined}
-                value={progress}
-                onChange={(e) => {
-                  const val = Number.parseInt(e.target.value, 10);
+                value={progressInput}
+                onChange={(e) => setProgressInput(e.target.value)}
+                onBlur={() => {
+                  const val = Number.parseInt(progressInput, 10);
                   const next = Number.isNaN(val) ? 0 : Math.max(0, val);
-                  setProgress(maxProgress ? Math.min(maxProgress, next) : next);
+                  setProgressInput(String(maxProgress ? Math.min(maxProgress, next) : next));
                 }}
-                className="tabular-nums h-10 min-w-0 flex-1 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-center text-sm text-[var(--text-primary)]"
+                className="tabular-nums h-10 min-w-0 flex-1 rounded-[10px] border border-[var(--border-input)] bg-[var(--bg-canvas)] px-2 text-center text-sm text-[var(--text-primary)] focus-visible:outline-none focus-visible:border-[var(--border-focus)] focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
               />
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
                 aria-label="Increase progress"
-                onClick={() =>
-                  setProgress((prev) =>
-                    maxProgress ? Math.min(maxProgress, prev + 1) : prev + 1,
-                  )
-                }
-                className="h-10 w-9 shrink-0 px-0!"
+                onClick={() => stepProgress(1)}
+                className="h-10 w-10 shrink-0 px-0!"
               >
                 +
               </Button>
@@ -323,12 +573,16 @@ export function ListEditorModal({
                 type="number"
                 min={0}
                 max={media.volumes ?? undefined}
-                value={progressVolumes}
-                onChange={(e) => {
-                  const val = Number.parseInt(e.target.value, 10);
-                  setProgressVolumes(Number.isNaN(val) ? 0 : Math.max(0, val));
+                value={progressVolumesInput}
+                onChange={(e) => setProgressVolumesInput(e.target.value)}
+                onBlur={() => {
+                  const val = Number.parseInt(progressVolumesInput, 10);
+                  const next = Number.isNaN(val) ? 0 : Math.max(0, val);
+                  setProgressVolumesInput(
+                    String(media.volumes ? Math.min(media.volumes, next) : next),
+                  );
                 }}
-                className="tabular-nums h-10 w-full rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-primary)]"
+                className={inputClassName}
               />
             </label>
           ) : null}
@@ -340,36 +594,83 @@ export function ListEditorModal({
             <input
               type="number"
               min={0}
-              value={repeat}
-              onChange={(e) => {
-                const val = Number.parseInt(e.target.value, 10);
-                setRepeat(Number.isNaN(val) ? 0 : Math.max(0, val));
+              value={repeatInput}
+              onChange={(e) => setRepeatInput(e.target.value)}
+              onBlur={() => {
+                const val = Number.parseInt(repeatInput, 10);
+                setRepeatInput(String(Number.isNaN(val) ? 0 : Math.max(0, val)));
               }}
-              className="tabular-nums h-10 w-full rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-primary)]"
+              className={inputClassName}
             />
           </label>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-          <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-            <span>Start Date</span>
-            <input
-              type="date"
-              value={startedAt}
-              onChange={(e) => setStartedAt(e.target.value)}
-              className="tabular-nums h-10 w-full rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-sm text-[var(--text-primary)]"
-            />
-          </label>
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+            <div className="flex flex-col gap-1">
+              <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+                <span>Start Date</span>
+                <input
+                  type="date"
+                  value={startedAt}
+                  aria-invalid={hasDateOrderError || undefined}
+                  aria-describedby={hasDateOrderError ? dateErrorId : undefined}
+                  onChange={(e) => {
+                    setStartedAt(e.target.value);
+                    setClearedStartedAt(e.target.value === '');
+                  }}
+                  className="tabular-nums h-10 w-full rounded-[10px] border border-[var(--border-input)] bg-[var(--bg-canvas)] px-2.5 text-sm text-[var(--text-primary)] focus-visible:outline-none focus-visible:border-[var(--border-focus)] focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
+                />
+              </label>
+              {partialStartLabel ? (
+                <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--text-muted)]">
+                  <span>Partial: {partialStartLabel}</span>
+                  <button
+                    type="button"
+                    onClick={() => setClearedStartedAt(true)}
+                    className="font-semibold text-[var(--accent-primary)] hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              ) : null}
+            </div>
 
-          <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-            <span>Finish Date</span>
-            <input
-              type="date"
-              value={completedAt}
-              onChange={(e) => setCompletedAt(e.target.value)}
-              className="tabular-nums h-10 w-full rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-sm text-[var(--text-primary)]"
-            />
-          </label>
+            <div className="flex flex-col gap-1">
+              <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+                <span>Finish Date</span>
+                <input
+                  type="date"
+                  value={completedAt}
+                  aria-invalid={hasDateOrderError || undefined}
+                  aria-describedby={hasDateOrderError ? dateErrorId : undefined}
+                  onChange={(e) => {
+                    setCompletedAt(e.target.value);
+                    setClearedCompletedAt(e.target.value === '');
+                  }}
+                  className="tabular-nums h-10 w-full rounded-[10px] border border-[var(--border-input)] bg-[var(--bg-canvas)] px-2.5 text-sm text-[var(--text-primary)] focus-visible:outline-none focus-visible:border-[var(--border-focus)] focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
+                />
+              </label>
+              {partialEndLabel ? (
+                <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--text-muted)]">
+                  <span>Partial: {partialEndLabel}</span>
+                  <button
+                    type="button"
+                    onClick={() => setClearedCompletedAt(true)}
+                    className="font-semibold text-[var(--accent-primary)] hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {hasDateOrderError ? (
+            <p id={dateErrorId} role="alert" className="text-xs font-medium text-[var(--error-text)]">
+              Finish date cannot be earlier than start date.
+            </p>
+          ) : null}
         </div>
 
         <label className="block space-y-1 text-xs font-semibold text-[var(--text-secondary)]">
@@ -379,9 +680,46 @@ export function ListEditorModal({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Personal notes about this title..."
-            className="w-full rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+            className="w-full rounded-[10px] border border-[var(--border-input)] bg-[var(--bg-canvas)] p-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:border-[var(--border-focus)] focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
           />
         </label>
+
+        {availableCustomLists.length > 0 ? (
+          <div className="space-y-1.5">
+            <span className="text-xs font-semibold text-[var(--text-secondary)]">
+              Custom Lists
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {availableCustomLists.map((listName) => {
+                const checked = selectedCustomLists.includes(listName);
+                return (
+                  <label
+                    key={listName}
+                    className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 text-xs font-medium transition-crisp ${
+                      checked
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                        : 'border-[var(--border-input)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setSelectedCustomLists((prev) =>
+                          e.target.checked
+                            ? [...prev, listName]
+                            : prev.filter((item) => item !== listName),
+                        )
+                      }
+                      className="h-3.5 w-3.5 accent-[var(--accent-primary)]"
+                    />
+                    <span>{listName}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
 
         <label className="flex items-center gap-2.5 text-xs font-medium text-[var(--text-secondary)]">
           <input
@@ -392,55 +730,6 @@ export function ListEditorModal({
           />
           <span>Private entry (hidden from public list)</span>
         </label>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
-          {entry?.id ? (
-            confirmDelete ? (
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="sm"
-                  isLoading={deleteMutation.isPending}
-                  onClick={() => void handleDelete()}
-                >
-                  Confirm Delete
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={isBusy}
-                  onClick={() => setConfirmDelete(false)}
-                >
-                  Cancel
-                </Button>
-              </div>
-            ) : (
-              <Button
-                type="button"
-                variant="danger"
-                size="sm"
-                disabled={isBusy}
-                onClick={() => setConfirmDelete(true)}
-                leftIcon={<Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />}
-              >
-                Delete Entry
-              </Button>
-            )
-          ) : (
-            <span />
-          )}
-
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" disabled={isBusy} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" isLoading={saveMutation.isPending}>
-              Save Entry
-            </Button>
-          </div>
-        </div>
       </form>
     </BottomSheetOrModal>
   );

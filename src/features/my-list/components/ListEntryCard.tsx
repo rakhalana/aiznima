@@ -22,6 +22,7 @@ interface ListEntryCardProps {
   scoreFormat: ScoreFormat;
   layout?: ViewMode;
   readOnly?: boolean;
+  isIncrementing?: boolean;
   onSelectMedia: (mediaId: number) => void;
   onEdit?: (entry: MediaListEntry) => void;
   onIncrementProgress?: (entry: MediaListEntry) => void;
@@ -33,6 +34,7 @@ export function ListEntryCard({
   scoreFormat,
   layout = 'grid',
   readOnly = false,
+  isIncrementing = false,
   onSelectMedia,
   onEdit,
   onIncrementProgress,
@@ -70,7 +72,7 @@ export function ListEntryCard({
       <button
         type="button"
         onClick={() => onSelectMedia(media.id)}
-        className={`relative shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+        className={`relative shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
           isRow
             ? 'h-24 w-[66px] sm:h-28 sm:w-[76px]'
             : 'aspect-[3/4] w-full sm:aspect-auto sm:h-28 sm:w-[76px]'
@@ -109,7 +111,7 @@ export function ListEntryCard({
           <div className="flex items-start justify-between gap-2">
             <button
               type="button"
-              onClick={() => (onEdit && !readOnly ? onEdit(entry) : onSelectMedia(media.id))}
+              onClick={() => onSelectMedia(media.id)}
               className="text-left focus-visible:outline-none focus-visible:underline"
             >
               <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors sm:text-sm">
@@ -167,7 +169,14 @@ export function ListEntryCard({
 
         <div className="space-y-1.5">
           {progressPercent !== null ? (
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+            <div
+              role="progressbar"
+              aria-label={`Progress for ${title}`}
+              aria-valuemin={0}
+              aria-valuemax={totalCount ?? 100}
+              aria-valuenow={Math.min(currentProgress, totalCount ?? currentProgress)}
+              className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]"
+            >
               <div
                 className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-200"
                 style={{ width: `${progressPercent}%` }}
@@ -187,7 +196,7 @@ export function ListEntryCard({
                     variant="ghost"
                     size="sm"
                     onClick={() => onEdit(entry)}
-                    className="min-h-8 px-2 text-xs sm:px-2.5"
+                    className="min-h-11 px-2.5 text-xs sm:min-h-9"
                   >
                     Edit
                   </Button>
@@ -197,11 +206,12 @@ export function ListEntryCard({
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={isAtMax}
+                    disabled={isAtMax || isIncrementing}
+                    isLoading={isIncrementing}
                     aria-label={`Increment progress for ${title}`}
                     onClick={() => onIncrementProgress(entry)}
                     leftIcon={<Plus className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2} />}
-                    className="tabular-nums min-h-8 px-2 text-xs sm:px-2.5"
+                    className="tabular-nums min-h-11 px-2.5 text-xs sm:min-h-9"
                   >
                     1
                   </Button>

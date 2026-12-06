@@ -84,8 +84,12 @@ export function useUpdateUserMutation() {
       return raw.UpdateUser;
     },
     onSuccess(updatedUser) {
+      const accessToken = useAuthStore.getState().accessToken;
       useAuthStore.getState().setViewer(updatedUser);
-      queryClient.setQueryData(['viewer'], updatedUser);
+      if (accessToken) {
+        queryClient.setQueryData(['viewer', accessToken], { Viewer: updatedUser });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['viewer'] });
       void queryClient.invalidateQueries({ queryKey: ['my-list'] });
       void queryClient.invalidateQueries({ queryKey: ['discover'] });
       void queryClient.invalidateQueries({ queryKey: ['search'] });

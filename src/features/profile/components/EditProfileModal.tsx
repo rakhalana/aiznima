@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ExternalLink, LogIn } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { useLoginPromptStore } from '@/features/auth/stores/useLoginPromptStore';
@@ -9,11 +9,21 @@ import type { UserProfile } from '@/shared/api/types';
 import { BottomSheetOrModal } from '@/shared/components/BottomSheetOrModal';
 import { Button } from '@/shared/components/Button';
 import { useToastStore } from '@/shared/stores/useToastStore';
+import {
+  clearPendingDraft,
+  readPendingDraft,
+  savePendingDraft,
+} from '@/shared/utils/pendingDraft';
 
 interface EditProfileModalProps {
   open: boolean;
   onClose: () => void;
   viewer: UserProfile;
+}
+
+interface PendingProfileDraft {
+  about: string;
+  profileColor: string;
 }
 
 const PROFILE_COLORS = [
@@ -36,33 +46,70 @@ function stripSimpleHtmlForDraft(html: string | null | undefined): string {
 }
 
 export function EditProfileModal({ open, onClose, viewer }: EditProfileModalProps) {
+  const formId = useId();
   const location = useLocation();
   const addToast = useToastStore((state) => state.addToast);
   const openLoginPrompt = useLoginPromptStore((state) => state.openLoginPrompt);
   const updateUser = useUpdateUserMutation();
+  const draftKey = `edit-profile:${viewer.id}`;
 
   const [about, setAbout] = useState('');
   const [profileColor, setProfileColor] = useState('blue');
   const [authError, setAuthError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const initialAboutRef = useRef('');
 
   useEffect(() => {
     if (!open) return;
-    setAbout(stripSimpleHtmlForDraft(viewer.about));
-    setProfileColor(viewer.options?.profileColor ?? 'blue');
+    const initialAbout =
+      viewer.aboutRaw !== undefined
+        ? (viewer.aboutRaw ?? '')
+        : stripSimpleHtmlForDraft(viewer.about);
+    initialAboutRef.current = initialAbout;
+
+    const restored = readPendingDraft<PendingProfileDraft>(draftKey);
+    if (restored) {
+      setAbout(restored.about);
+      setProfileColor(restored.profileColor);
+    } else {
+      setAbout(initialAbout);
+      setProfileColor(viewer.options?.profileColor ?? 'blue');
+    }
+
     setAuthError(null);
+    setFormError(null);
     // Only hydrate draft when opening the modal (AF-02 preserves draft across 401/background updates).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const handleClose = () => {
+    clearPendingDraft(draftKey);
+    onClose();
+  };
+
+  const handleRequestReAuth = () => {
+    savePendingDraft<PendingProfileDraft>(draftKey, { about, profileColor });
+    openLoginPrompt(
+      'Re-authenticate with AniList to save your profile draft.',
+      location.pathname + location.search,
+    );
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setAuthError(null);
+    setFormError(null);
 
     try {
-      await updateUser.mutateAsync({
-        about,
+      const payload: { about?: string; profileColor: string } = {
         profileColor,
-      });
+      };
+      if (about !== initialAboutRef.current) {
+        payload.about = about;
+      }
+
+      await updateUser.mutateAsync(payload);
+      clearPendingDraft(draftKey);
       addToast({ variant: 'success', message: 'Profile updated.' });
       onClose();
     } catch (err) {
@@ -70,17 +117,55 @@ export function EditProfileModal({ open, onClose, viewer }: EditProfileModalProp
         setAuthError(
           'Your session expired. Log in again without closing this editor to keep your draft.',
         );
+      } else {
+        setFormError(
+          err instanceof Error ? err.message : 'Unable to save profile changes.',
+        );
       }
     }
   };
 
+  const footerContent = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => void openExternalUrl('https://anilist.co/settings')}
+        leftIcon={<ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />}
+      >
+        Avatar / Banner on AniList
+      </Button>
+
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={updateUser.isPending}
+          onClick={handleClose}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          form={formId}
+          variant="primary"
+          isLoading={updateUser.isPending}
+        >
+          Save Profile
+        </Button>
+      </div>
+    </div>
+  );
+
   return (
     <BottomSheetOrModal
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title="Edit Profile"
+      footer={footerContent}
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         {authError ? (
           <div
             role="alert"
@@ -92,15 +177,19 @@ export function EditProfileModal({ open, onClose, viewer }: EditProfileModalProp
               size="sm"
               variant="primary"
               leftIcon={<LogIn className="h-3.5 w-3.5" strokeWidth={1.75} />}
-              onClick={() =>
-                openLoginPrompt(
-                  'Re-authenticate with AniList to save your profile draft.',
-                  location.pathname + location.search,
-                )
-              }
+              onClick={handleRequestReAuth}
             >
               Log in again
             </Button>
+          </div>
+        ) : null}
+
+        {formError ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200/70 bg-[var(--error-bg)] p-3 text-xs font-medium text-[var(--error-text)]"
+          >
+            {formError}
           </div>
         ) : null}
 
@@ -111,7 +200,7 @@ export function EditProfileModal({ open, onClose, viewer }: EditProfileModalProp
             value={about}
             onChange={(e) => setAbout(e.target.value)}
             placeholder="Write a short bio for your AniList profile..."
-            className="w-full rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+            className="w-full rounded-[10px] border border-[var(--border-input)] bg-[var(--bg-canvas)] p-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:border-[var(--border-focus)] focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
           />
         </label>
 
@@ -128,10 +217,10 @@ export function EditProfileModal({ open, onClose, viewer }: EditProfileModalProp
                   type="button"
                   onClick={() => setProfileColor(c.id)}
                   aria-pressed={selected}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-crisp ${
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
                     selected
                       ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                      : 'border-[var(--border-input)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                   }`}
                 >
                   <span className={`h-2.5 w-2.5 rounded-full ${c.swatch}`} aria-hidden="true" />
@@ -139,36 +228,6 @@ export function EditProfileModal({ open, onClose, viewer }: EditProfileModalProp
                 </button>
               );
             })}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void openExternalUrl('https://anilist.co/settings')}
-            leftIcon={<ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />}
-          >
-            Avatar / Banner on AniList
-          </Button>
-
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={updateUser.isPending}
-              onClick={onClose}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              isLoading={updateUser.isPending}
-            >
-              Save Profile
-            </Button>
           </div>
         </div>
       </form>

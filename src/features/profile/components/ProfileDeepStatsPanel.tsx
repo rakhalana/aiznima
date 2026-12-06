@@ -21,6 +21,7 @@ import type {
   UserTitleLanguage,
 } from '@/shared/api/types';
 import { BottomSheetOrModal } from '@/shared/components/BottomSheetOrModal';
+import { SegmentedTabs } from '@/shared/components/SegmentedTabs';
 import { ErrorState } from '@/shared/components/StateFeedback';
 import {
   formatListStatusLabel,
@@ -53,6 +54,14 @@ const MATRIX_BADGE_CLASSES: Record<GenreMatrixTag, string> = {
     'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-hairline)]',
 };
 
+const MATRIX_BADGE_TITLES: Record<GenreMatrixTag, string> = {
+  Signature: 'High volume and consistently high ratings',
+  'Hidden Favorite': 'Smaller sample rated noticeably above your average',
+  Habitual: 'Watched/read often with moderate ratings',
+  'High Drop': '35% or more dropped in this genre',
+  Standard: 'Standard genre balance',
+};
+
 function formatProgressUnit(progressUnits: number, mediaType: MediaType): string {
   if (mediaType === 'MANGA') {
     return `${progressUnits} ch`;
@@ -69,6 +78,7 @@ function InteractiveMetricBar({
   meta,
   badge,
   badgeClassName,
+  badgeTitle,
   onClick,
 }: {
   label: string;
@@ -78,6 +88,7 @@ function InteractiveMetricBar({
   meta?: string;
   badge?: string | null;
   badgeClassName?: string;
+  badgeTitle?: string;
   onClick: () => void;
 }) {
   const widthPct = maxCount > 0 ? Math.max(6, Math.round((count / maxCount) * 100)) : 0;
@@ -86,7 +97,7 @@ function InteractiveMetricBar({
     <button
       type="button"
       onClick={onClick}
-      className="group w-full rounded-lg p-1.5 text-left transition-crisp hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+      className="group w-full rounded-lg p-1.5 text-left transition-crisp hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
     >
       <div className="flex items-center justify-between gap-2 text-xs">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -95,6 +106,7 @@ function InteractiveMetricBar({
           </span>
           {badge ? (
             <span
+              title={badgeTitle}
               className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold border ${badgeClassName ?? MATRIX_BADGE_CLASSES.Standard
                 }`}
             >
@@ -175,32 +187,21 @@ function GenreMatrixCard({
               Genre Matrix (Quantity vs Quality)
             </h3>
             <p className="text-[11px] text-[var(--text-muted)]">
-              Tap any genre to inspect your titles locally
+              Tap any genre to inspect titles. Scores are on a 0–100 scale.
             </p>
           </div>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Sort genre matrix"
-          className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5"
-        >
-          {(['VOLUME', 'QUALITY'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              role="tab"
-              aria-selected={sortBy === mode}
-              onClick={() => setSortBy(mode)}
-              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-crisp ${sortBy === mode
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-            >
-              {mode === 'VOLUME' ? 'Most Watched' : 'Top Rated'}
-            </button>
-          ))}
-        </div>
+        <SegmentedTabs
+          ariaLabel="Sort genre matrix"
+          size="sm"
+          value={sortBy}
+          onChange={setSortBy}
+          options={[
+            { value: 'VOLUME', label: profile.mediaType === 'MANGA' ? 'Most Read' : 'Most Watched' },
+            { value: 'QUALITY', label: 'Top Rated' },
+          ]}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2 md:gap-x-4">
@@ -214,10 +215,11 @@ function GenreMatrixCard({
             meta={formatRowMeta(row)}
             badge={row.matrixTag !== 'Standard' ? row.matrixTag : null}
             badgeClassName={MATRIX_BADGE_CLASSES[row.matrixTag]}
+            badgeTitle={MATRIX_BADGE_TITLES[row.matrixTag]}
             onClick={() =>
               onOpenDrillDown({
                 title: `${row.genre} (${row.count})`,
-                subtitle: `${row.meanScore ? `Mean ${Math.round(row.meanScore)}% · ` : ''}${row.matrixTag !== 'Standard' ? row.matrixTag : 'Genre breakdown'
+                subtitle: `${row.meanScore ? `Mean ${Math.round(row.meanScore)}% · ` : ''}${row.matrixTag !== 'Standard' ? `${row.matrixTag} · ${MATRIX_BADGE_TITLES[row.matrixTag]}` : 'Genre breakdown'
                   }`,
                 mediaIds: row.mediaIds,
               })
@@ -306,57 +308,49 @@ export function ProfileDeepStatsPanel({
           </p>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Deep statistics media type"
-          className="inline-flex rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
-        >
-          {(['ANIME', 'MANGA'] as const).map((type) => {
-            const active = mediaType === type;
-            return (
-              <button
-                key={type}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setMediaType(type)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-crisp ${active
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-              >
-                {type === 'ANIME' ? (
-                  <Film className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                ) : (
-                  <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                )}
-                {type === 'ANIME' ? 'Anime' : 'Manga'}
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedTabs
+          ariaLabel="Deep statistics media type"
+          size="sm"
+          value={mediaType}
+          onChange={setMediaType}
+          options={[
+            {
+              value: 'ANIME',
+              label: 'Anime',
+              icon: <Film className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />,
+            },
+            {
+              value: 'MANGA',
+              label: 'Manga',
+              icon: <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />,
+            },
+          ]}
+        />
       </div>
 
       {/* Taste DNA Summary */}
       <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
         <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-token-xs">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" strokeWidth={1.75} />
+            <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" strokeWidth={1.75} aria-hidden="true" />
             Scoring Style
           </div>
           <p className="tabular-nums mt-1 text-base font-bold text-[var(--text-primary)]">
             {profile.meanScore > 0 ? `${profile.meanScore}%` : '—'}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)]">
+          <p
+            className="text-[11px] text-[var(--text-muted)]"
+            title="Spread (standard deviation) across your scores on AniList's 0–100 scale"
+          >
             {profile.standardDeviation > 0
-              ? `StdDev ±${profile.standardDeviation}`
+              ? `100-pt avg · ±${profile.standardDeviation} spread`
               : `${profile.totalTitles} entries`}
           </p>
         </div>
 
         <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-token-xs">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            <Calendar className="h-3.5 w-3.5 text-[var(--accent-primary)]" strokeWidth={1.75} />
+            <Calendar className="h-3.5 w-3.5 text-[var(--accent-primary)]" strokeWidth={1.75} aria-hidden="true" />
             Favorite Era
           </div>
           <p className="tabular-nums mt-1 text-base font-bold text-[var(--text-primary)]">
@@ -371,7 +365,7 @@ export function ProfileDeepStatsPanel({
 
         <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-token-xs">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            <Layers className="h-3.5 w-3.5 text-[var(--accent-primary)]" strokeWidth={1.75} />
+            <Layers className="h-3.5 w-3.5 text-[var(--accent-primary)]" strokeWidth={1.75} aria-hidden="true" />
             Top Source
           </div>
           <p className="mt-1 truncate text-base font-bold text-[var(--text-primary)]">
@@ -381,7 +375,7 @@ export function ProfileDeepStatsPanel({
             {profile.topSource
               ? `${profile.topSource.count} titles · ${profile.topSource.meanScore ? `${Math.round(profile.topSource.meanScore)}%` : 'no score'
               }`
-              : 'Syncing list'}
+              : 'No source data yet'}
           </p>
         </div>
 
@@ -420,7 +414,7 @@ export function ProfileDeepStatsPanel({
                       mediaIds: st.mediaIds,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-crisp hover:border-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-crisp hover:border-[var(--accent-primary)] hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
                 >
                   <span>{st.label}</span>
                   <span className="tabular-nums rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-ink)]">
@@ -661,7 +655,7 @@ export function ProfileDeepStatsPanel({
                       mediaIds: va.mediaIds,
                     })
                   }
-                  className="flex items-center gap-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2 text-left transition-crisp hover:border-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
+                  className="flex items-center gap-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2 text-left transition-crisp hover:border-[var(--accent-primary)] hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
                 >
                   {va.imageUrl ? (
                     <img
@@ -741,7 +735,7 @@ export function ProfileDeepStatsPanel({
                           mediaIds: co.mediaIds,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-crisp hover:border-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-crisp hover:border-[var(--accent-primary)] hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
                     >
                       <span>{co.label}</span>
                       <span className="tabular-nums text-[11px] font-bold text-[var(--accent-ink)]">
@@ -787,7 +781,7 @@ export function ProfileDeepStatsPanel({
                       setDrillDown(null);
                       navigate(`/media/${entry.mediaId}`);
                     }}
-                    className="flex w-full items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2 text-left transition-crisp hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+                    className="flex w-full items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2 text-left transition-crisp hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
                   >
                     <div className="h-14 w-10 shrink-0 overflow-hidden rounded-md bg-[var(--bg-subtle)]">
                       {cover ? (

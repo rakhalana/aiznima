@@ -9,7 +9,9 @@ import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { usePrefsStore } from '@/shared/stores/usePrefsStore';
 import { useToastStore } from '@/shared/stores/useToastStore';
 
-function makeViewer(scoreFormat: 'POINT_100' | 'POINT_3' = 'POINT_100'): UserProfile {
+function makeViewer(
+  scoreFormat: 'POINT_100' | 'POINT_10_DECIMAL' | 'POINT_3' = 'POINT_100',
+): UserProfile {
   return {
     id: 42,
     name: 'RakhaDev',
@@ -402,5 +404,188 @@ describe('MyListPage & ListEditorModal', () => {
 
     const headings = screen.getAllByRole('heading', { level: 3 }).map((el) => el.textContent);
     expect(headings).toEqual(['A Silent Voice', 'Blue Box']);
+  });
+
+  it('supports POINT_10_DECIMAL scores, validates Finish >= Start inline, and sends explicit clear values for notes and dates', async () => {
+    useAuthStore.setState({ viewer: makeViewer('POINT_10_DECIMAL') });
+    let capturedSaveVars: Record<string, unknown> | null = null;
+
+    const entryWithDates = makeEntry({
+      score: 8.7,
+      notes: 'Original note',
+      startedAt: { year: 2026, month: 1, day: 5 },
+      completedAt: { year: 2026, month: 2, day: 1 },
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          query?: string;
+          variables?: Record<string, unknown>;
+        };
+        if (body.query?.includes('SaveListEntry')) {
+          capturedSaveVars = body.variables ?? null;
+          return new Response(
+            JSON.stringify({
+              data: {
+                SaveMediaListEntry: makeEntry({
+                  score: 8.7,
+                  notes: null,
+                  startedAt: null,
+                  completedAt: null,
+                }),
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            data: {
+              MediaListCollection: {
+                hasNextChunk: false,
+                lists: [
+                  {
+                    name: 'Watching',
+                    isCustomList: false,
+                    status: 'CURRENT',
+                    entries: [entryWithDates],
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+
+    renderMyList();
+    expect(await screen.findByText('Frieren')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^edit$/i }));
+    const dialog = await screen.findByRole('dialog', { name: /edit list entry/i });
+
+    const scoreInput = within(dialog).getByLabelText(/score/i) as HTMLInputElement;
+    expect(scoreInput.value).toBe('8.7');
+    expect(scoreInput.step).toBe('0.1');
+
+    // Finish date earlier than Start date shows inline validation alert and blocks save
+    const startInput = within(dialog).getByLabelText(/^start date$/i);
+    const finishInput = within(dialog).getByLabelText(/^finish date$/i);
+    fireEvent.change(finishInput, { target: { value: '2025-12-01' } });
+    expect(
+      within(dialog).getByRole('alert'),
+    ).toHaveTextContent(/finish date cannot be earlier than start date/i);
+
+    fireEvent.submit(dialog.querySelector('form')!);
+    expect(capturedSaveVars).toBeNull();
+
+    // Clear Start Date, Finish Date, and Notes -> explicit clearing values sent
+    fireEvent.change(startInput, { target: { value: '' } });
+    fireEvent.change(finishInput, { target: { value: '' } });
+    fireEvent.change(within(dialog).getByLabelText(/^notes$/i), { target: { value: '' } });
+    fireEvent.submit(dialog.querySelector('form')!);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /edit list entry/i })).not.toBeInTheDocument();
+    });
+    expect(capturedSaveVars).toMatchObject({
+      score: 8.7,
+      notes: '',
+      startedAt: { year: null, month: null, day: null },
+      completedAt: { year: null, month: null, day: null },
+    });
+  });
+
+  it('restores status on final-episode Undo and rolls back only the failed entry on concurrent error', async () => {
+    const saveVarsHistory: Array<Record<string, unknown>> = [];
+    const entry1 = makeEntry({ id: 1001, mediaId: 1, progress: 27, status: 'CURRENT' });
+    const entry2 = makeEntry({
+      id: 1002,
+      mediaId: 2,
+      progress: 3,
+      status: 'CURRENT',
+      media: {
+        ...makeEntry().media,
+        id: 2,
+        episodes: 12,
+        title: { romaji: 'Bocchi', english: 'Bocchi', native: null },
+      },
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          query?: string;
+          variables?: Record<string, unknown>;
+        };
+        if (body.query?.includes('SaveListEntry')) {
+          saveVarsHistory.push(body.variables ?? {});
+          if (body.variables?.id === 1002) {
+            return new Response(JSON.stringify({ errors: [{ message: 'Save failed' }] }), {
+              status: 500,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return new Response(
+            JSON.stringify({
+              data: {
+                SaveMediaListEntry: makeEntry({
+                  id: 1001,
+                  mediaId: 1,
+                  progress: Number(body.variables?.progress ?? 28),
+                  status: (body.variables?.status as MediaListEntry['status']) ?? 'CURRENT',
+                }),
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            data: {
+              MediaListCollection: {
+                hasNextChunk: false,
+                lists: [
+                  {
+                    name: 'Watching',
+                    isCustomList: false,
+                    status: 'CURRENT',
+                    entries: [entry1, entry2],
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+
+    renderMyList();
+    expect(await screen.findByText('Frieren')).toBeInTheDocument();
+    expect(screen.getByText('Bocchi')).toBeInTheDocument();
+
+    // Final episode increment auto-marks COMPLETED, Undo restores CURRENT + progress 27
+    fireEvent.click(screen.getByRole('button', { name: /increment progress for frieren/i }));
+    const undoBtn = await screen.findByRole('button', { name: 'Undo' });
+    fireEvent.click(undoBtn);
+
+    await waitFor(() => {
+      expect(saveVarsHistory.some((v) => v.id === 1001 && v.progress === 27 && v.status === 'CURRENT')).toBe(true);
+    });
+    expect(screen.getByText('27 / 28 ep')).toBeInTheDocument();
+
+    // Failing entry 1002 keeps entry 1001 untouched and rolls back entry 1002 cleanly
+    fireEvent.click(screen.getByRole('button', { name: /increment progress for bocchi/i }));
+    await waitFor(() => {
+      expect(screen.getByText('3 / 12 ep')).toBeInTheDocument();
+    });
+    expect(screen.getByText('27 / 28 ep')).toBeInTheDocument();
   });
 });

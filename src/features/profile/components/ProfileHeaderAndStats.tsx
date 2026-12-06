@@ -8,6 +8,7 @@ import type {
 } from '@/shared/api/types';
 import { Button } from '@/shared/components/Button';
 import { MediaCard } from '@/shared/components/MediaCard';
+import { SafeHtmlContent } from '@/shared/components/SafeHtmlContent';
 import { sanitizeHtml } from '@/shared/utils/sanitizeHtml';
 
 interface ProfileHeaderAndStatsProps {
@@ -136,9 +137,9 @@ export function ProfileHeaderAndStats({
         </div>
 
         {cleanAbout ? (
-          <div
+          <SafeHtmlContent
+            html={cleanAbout}
             className="relative z-10 border-t border-[var(--border-hairline)] px-4 py-3 text-sm leading-relaxed text-[var(--text-secondary)] md:px-6 [&_a]:text-[var(--accent-primary)] [&_a]:underline"
-            dangerouslySetInnerHTML={{ __html: cleanAbout }}
           />
         ) : null}
       </section>

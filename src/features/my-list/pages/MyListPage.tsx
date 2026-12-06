@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Bookmark, Search as SearchIcon } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthGuard } from '@/app/layouts/AuthGuard';
+import { useViewerQuery } from '@/features/auth/api/viewerQuery';
 import {
   useMyListQuery,
   useUpdateProgressMutation,
@@ -21,6 +22,7 @@ import type {
   MediaType,
   ScoreFormat,
 } from '@/shared/api/types';
+import { handleTablistKeyDown, SegmentedTabs } from '@/shared/components/SegmentedTabs';
 import { SelectDropdown, type SelectOption } from '@/shared/components/SelectDropdown';
 import { MediaRowSkeleton } from '@/shared/components/Skeleton';
 import { EmptyState, ErrorState } from '@/shared/components/StateFeedback';
@@ -52,19 +54,44 @@ const MANGA_FORMATS: MediaFormat[] = ['MANGA', 'NOVEL', 'ONE_SHOT'];
 
 function MyListContent() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const viewer = useAuthStore((state) => state.viewer);
+  const viewerQuery = useViewerQuery({ enabled: !viewer });
   const initialType = usePrefsStore((state) => state.activeMediaType);
+  const setActiveMediaType = usePrefsStore((state) => state.setActiveMediaType);
   const listViewMode = usePrefsStore((state) => state.listViewMode);
   const setListViewMode = usePrefsStore((state) => state.setListViewMode);
   const addToast = useToastStore((state) => state.addToast);
   const preferredLanguage = usePreferredTitleLanguage();
 
-  const [mediaType, setMediaType] = useState<MediaType>(initialType);
-  const [selectedTab, setSelectedTab] = useState<string>('CURRENT');
+  const rawType = searchParams.get('type');
+  const mediaType: MediaType =
+    rawType === 'MANGA' || rawType === 'ANIME' ? rawType : initialType;
+  const selectedTab = searchParams.get('tab') ?? 'CURRENT';
   const [filterQuery, setFilterQuery] = useState('');
   const [sortBy, setSortBy] = useState<ListSortOption>('UPDATED_DESC');
   const [formatFilter, setFormatFilter] = useState<MediaFormat | ''>('');
   const [editingEntry, setEditingEntry] = useState<MediaListEntry | null>(null);
+  const [pendingEntryIds, setPendingEntryIds] = useState<Record<number, boolean>>({});
+
+  const setSelectedTab = (nextTab: string) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === 'CURRENT') {
+      nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', nextTab);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleSelectMediaType = (nextType: MediaType) => {
+    void setActiveMediaType(nextType);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('type', nextType);
+    nextParams.delete('tab');
+    setSearchParams(nextParams, { replace: true });
+    setFormatFilter('');
+  };
 
   const { data, isLoading, isError, error, refetch } = useMyListQuery(
     viewer?.id,
@@ -111,7 +138,12 @@ function MyListContent() {
   const scoreFormat: ScoreFormat = viewer?.mediaListOptions?.scoreFormat ?? 'POINT_100';
 
   const handleQuickIncrement = (entry: MediaListEntry) => {
+    if (pendingEntryIds[entry.id]) {
+      return;
+    }
+
     const prevProgress = entry.progress ?? 0;
+    const prevStatus = entry.status ?? undefined;
     const maxCount =
       entry.media.type === 'MANGA' ? entry.media.chapters : entry.media.episodes;
     const nextProgress = maxCount
@@ -123,6 +155,7 @@ function MyListContent() {
     }
 
     const title = formatMediaTitle(entry.media.title, preferredLanguage);
+    setPendingEntryIds((prev) => ({ ...prev, [entry.id]: true }));
     updateProgress.mutate(
       {
         entryId: entry.id,
@@ -134,7 +167,7 @@ function MyListContent() {
           addToast({
             variant: 'success',
             message: `${title} · ${nextProgress} ${mediaType === 'MANGA' ? 'ch' : 'ep'}`,
-            durationMs: 5000,
+            durationMs: 8000,
             action: {
               label: 'Undo',
               onClick: () => {
@@ -142,9 +175,17 @@ function MyListContent() {
                   entryId: entry.id,
                   mediaId: entry.mediaId,
                   progress: prevProgress,
+                  status: prevStatus,
                 });
               },
             },
+          });
+        },
+        onSettled() {
+          setPendingEntryIds((prev) => {
+            const next = { ...prev };
+            delete next[entry.id];
+            return next;
           });
         },
       },
@@ -161,32 +202,15 @@ function MyListContent() {
           </p>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="List media type"
-          className="inline-flex rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
-        >
-          {(['ANIME', 'MANGA'] as const).map((type) => (
-            <button
-              key={type}
-              role="tab"
-              type="button"
-              aria-selected={mediaType === type}
-              onClick={() => {
-                setMediaType(type);
-                setSelectedTab('CURRENT');
-                setFormatFilter('');
-              }}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-crisp ${
-                mediaType === type
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {type === 'ANIME' ? 'Anime' : 'Manga'}
-            </button>
-          ))}
-        </div>
+        <SegmentedTabs
+          ariaLabel="List media type"
+          value={mediaType}
+          onChange={handleSelectMediaType}
+          options={[
+            { value: 'ANIME', label: 'Anime' },
+            { value: 'MANGA', label: 'Manga' },
+          ]}
+        />
       </header>
 
       <div className="space-y-3 md:rounded-2xl md:border md:border-[var(--border-hairline)] md:bg-[var(--bg-surface)]/85 md:p-3.5 md:shadow-token-xs">
@@ -202,9 +226,18 @@ function MyListContent() {
                 key={tab.key}
                 role="tab"
                 type="button"
+                tabIndex={active ? 0 : -1}
                 aria-selected={active}
                 onClick={() => setSelectedTab(tab.key)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-crisp ${
+                onKeyDown={(event) =>
+                  handleTablistKeyDown(
+                    event,
+                    tabs.map((t) => t.key),
+                    activeTabGroup?.key ?? 'CURRENT',
+                    setSelectedTab,
+                  )
+                }
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
                   active
                     ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
@@ -232,7 +265,7 @@ function MyListContent() {
               onChange={(e) => setFilterQuery(e.target.value)}
               placeholder="Filter your list..."
               aria-label="Filter your list"
-              className="min-h-10 w-full rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+              className="min-h-10 w-full rounded-[10px] border border-[var(--border-input)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:border-[var(--border-focus)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
             />
           </div>
 
@@ -269,7 +302,19 @@ function MyListContent() {
         </div>
       </div>
 
-      {(!viewer?.id || isLoading) && !data ? (
+      {!viewer?.id && viewerQuery.isError ? (
+        <ErrorState
+          isOffline={viewerQuery.error instanceof NetworkError}
+          message={
+            viewerQuery.error instanceof Error
+              ? viewerQuery.error.message
+              : 'Unable to load your AniList profile.'
+          }
+          onRetry={() => void viewerQuery.refetch()}
+        />
+      ) : null}
+
+      {(!viewer?.id && !viewerQuery.isError || isLoading) && !data ? (
         <div
           className={
             listViewMode === 'list'
@@ -313,26 +358,30 @@ function MyListContent() {
       ) : null}
 
       {visibleEntries.length > 0 ? (
-        <div
-          className={
-            listViewMode === 'list'
-              ? 'grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-3.5'
-              : 'grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:gap-3.5 lg:grid-cols-3'
-          }
-        >
-          {visibleEntries.map((entry) => (
-            <ListEntryCard
-              key={entry.id}
-              entry={entry}
-              layout={listViewMode}
-              preferredLanguage={preferredLanguage}
-              scoreFormat={scoreFormat}
-              onSelectMedia={(id) => navigate(`/media/${id}`)}
-              onEdit={setEditingEntry}
-              onIncrementProgress={handleQuickIncrement}
-            />
-          ))}
-        </div>
+        <>
+          <h2 className="sr-only">List entries</h2>
+          <div
+            className={
+              listViewMode === 'list'
+                ? 'grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-3.5'
+                : 'grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:gap-3.5 lg:grid-cols-3'
+            }
+          >
+            {visibleEntries.map((entry) => (
+              <ListEntryCard
+                key={entry.id}
+                entry={entry}
+                layout={listViewMode}
+                preferredLanguage={preferredLanguage}
+                scoreFormat={scoreFormat}
+                isIncrementing={Boolean(pendingEntryIds[entry.id])}
+                onSelectMedia={(id) => navigate(`/media/${id}`)}
+                onEdit={setEditingEntry}
+                onIncrementProgress={handleQuickIncrement}
+              />
+            ))}
+          </div>
+        </>
       ) : null}
 
       {editingEntry ? (
