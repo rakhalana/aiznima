@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginPromptModal } from '@/features/auth/components/LoginPromptModal';
 import { getDayBoundsSeconds } from '@/features/schedule/api/scheduleQueries';
 import { SchedulePage } from '@/features/schedule/pages/SchedulePage';
+import { ToastViewport } from '@/shared/components/ToastViewport';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { usePrefsStore } from '@/shared/stores/usePrefsStore';
 
@@ -364,5 +365,179 @@ describe('SchedulePage', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Watching' }));
     expect(screen.getByText('My Watching Show')).toBeInTheDocument();
     expect(screen.queryByText('My Planning Show')).not.toBeInTheDocument();
+  });
+
+  it('supports +1 quick episode increment with Undo and URL day/filter query params', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const savedVars: Array<Record<string, unknown>> = [];
+
+    useAuthStore.setState({
+      accessToken: 'tok-schedule',
+      isHydrated: true,
+      viewer: {
+        id: 77,
+        name: 'ScheduleFan',
+        about: null,
+        avatar: null,
+        bannerImage: null,
+        siteUrl: null,
+        options: { titleLanguage: 'ROMAJI', displayAdultContent: false, profileColor: 'blue' },
+        mediaListOptions: null,
+        statistics: null,
+        favourites: null,
+      },
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          query?: string;
+          variables?: Record<string, unknown>;
+        };
+        if (body.query?.includes('SaveListEntry')) {
+          savedVars.push(body.variables ?? {});
+          return new Response(
+            JSON.stringify({
+              data: {
+                SaveMediaListEntry: {
+                  id: 5001,
+                  mediaId: 101,
+                  status: 'CURRENT',
+                  score: 8,
+                  progress: Number(body.variables?.progress ?? 6),
+                  progressVolumes: 0,
+                  repeat: 0,
+                  private: false,
+                  notes: null,
+                  startedAt: null,
+                  completedAt: null,
+                  updatedAt: nowSec,
+                },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (body.query?.includes('UserMediaListCollection')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                MediaListCollection: {
+                  hasNextChunk: false,
+                  lists: [
+                    {
+                      name: 'Watching',
+                      isCustomList: false,
+                      status: 'CURRENT',
+                      entries: [
+                        {
+                          id: 5001,
+                          mediaId: 101,
+                          status: 'CURRENT',
+                          score: 8,
+                          progress: 5,
+                          progressVolumes: 0,
+                          repeat: 0,
+                          private: false,
+                          notes: null,
+                          startedAt: null,
+                          completedAt: null,
+                          updatedAt: nowSec,
+                          media: {
+                            id: 101,
+                            idMal: null,
+                            type: 'ANIME',
+                            format: 'TV',
+                            status: 'RELEASING',
+                            title: { romaji: 'Schedule Show', english: 'Schedule Show', native: null },
+                            coverImage: null,
+                            bannerImage: null,
+                            episodes: 12,
+                            chapters: null,
+                            volumes: null,
+                            season: 'SPRING',
+                            seasonYear: 2026,
+                            meanScore: 80,
+                            popularity: 1000,
+                            genres: ['Action'],
+                            isAdult: false,
+                            nextAiringEpisode: { id: 1, episode: 7, airingAt: nowSec + 3600, timeUntilAiring: 3600 },
+                            mediaListEntry: null,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            data: {
+              Page: {
+                airingSchedules: [
+                  {
+                    id: 1,
+                    airingAt: nowSec + 3600,
+                    timeUntilAiring: 3600,
+                    episode: 7,
+                    mediaId: 101,
+                    media: {
+                      id: 101,
+                      type: 'ANIME',
+                      format: 'TV',
+                      status: 'RELEASING',
+                      episodes: 12,
+                      isAdult: false,
+                      title: { romaji: 'Schedule Show', english: 'Schedule Show', native: null },
+                      coverImage: null,
+                      mediaListEntry: null,
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/schedule?day=1&filter=WATCHING']}>
+          <SchedulePage />
+          <ToastViewport />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: /tomorrow/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('tab', { name: 'Watching' })).toHaveAttribute('aria-selected', 'true');
+
+    const incButton = await screen.findByRole('button', {
+      name: /increment schedule show episode progress/i,
+    });
+    fireEvent.click(incButton);
+
+    await waitFor(() => {
+      expect(savedVars.some((v) => v.progress === 6 && v.status === 'CURRENT')).toBe(true);
+    });
+
+    const undoBtn = await screen.findByRole('button', { name: 'Undo' });
+    fireEvent.click(undoBtn);
+
+    await waitFor(() => {
+      expect(savedVars.some((v) => v.progress === 5 && v.status === 'CURRENT')).toBe(true);
+    });
   });
 });

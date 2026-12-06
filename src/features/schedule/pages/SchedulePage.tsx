@@ -1,20 +1,25 @@
 import { useMemo, useState } from 'react';
-import { Calendar as CalendarIcon, Clock } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Calendar as CalendarIcon, Clock, Plus } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLoginPromptStore } from '@/features/auth/stores/useLoginPromptStore';
-import { useMyListQuery } from '@/features/my-list/api/myListQueries';
+import {
+  useMyListQuery,
+  useUpdateProgressMutation,
+} from '@/features/my-list/api/myListQueries';
 import {
   getDayBoundsSeconds,
   useScheduleQuery,
 } from '@/features/schedule/api/scheduleQueries';
 import { NetworkError } from '@/shared/api/graphqlClient';
 import type { MediaListEntrySummary } from '@/shared/api/types';
+import { handleTablistKeyDown } from '@/shared/components/SegmentedTabs';
 import { MediaCardSkeleton } from '@/shared/components/Skeleton';
 import { EmptyState, ErrorState } from '@/shared/components/StateFeedback';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
 import { useIsAdultFilter } from '@/shared/hooks/useIsAdultFilter';
 import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLanguage';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
+import { useToastStore } from '@/shared/stores/useToastStore';
 import {
   formatCountdown,
   formatListStatusLabel,
@@ -51,14 +56,42 @@ function formatLocalTime(unixSeconds: number): string {
 
 export function SchedulePage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   useDocumentTitle('Airing Schedule');
-  const [dayOffset, setDayOffset] = useState(0);
-  const [listFilter, setListFilter] = useState<ScheduleListFilter>('ALL');
+
+  const rawDay = Number.parseInt(searchParams.get('day') ?? '0', 10);
+  const dayOffset = Number.isInteger(rawDay) && rawDay >= 0 && rawDay <= 6 ? rawDay : 0;
+  const rawFilter = searchParams.get('filter');
+  const listFilter: ScheduleListFilter =
+    rawFilter === 'MY_LIST' || rawFilter === 'WATCHING' ? rawFilter : 'ALL';
+
   const { allowAdult } = useIsAdultFilter();
   const preferredLanguage = usePreferredTitleLanguage();
   const accessToken = useAuthStore((state) => state.accessToken);
   const viewer = useAuthStore((state) => state.viewer);
   const openLoginPrompt = useLoginPromptStore((state) => state.openLoginPrompt);
+  const addToast = useToastStore((state) => state.addToast);
+  const [pendingEntryIds, setPendingEntryIds] = useState<Record<number, boolean>>({});
+
+  const setDayOffset = (nextDay: number) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextDay === 0) {
+      nextParams.delete('day');
+    } else {
+      nextParams.set('day', String(nextDay));
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const setListFilter = (nextFilter: ScheduleListFilter) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextFilter === 'ALL') {
+      nextParams.delete('filter');
+    } else {
+      nextParams.set('filter', nextFilter);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const { data, isLoading, isError, error, refetch } = useScheduleQuery(
     dayOffset,
@@ -68,6 +101,7 @@ export function SchedulePage() {
     accessToken ? viewer?.id : undefined,
     'ANIME',
   );
+  const updateProgress = useUpdateProgressMutation(viewer?.id, 'ANIME');
 
   const entryByMediaId = useMemo(() => {
     const map = new Map<number, MediaListEntrySummary>();
@@ -130,9 +164,18 @@ export function SchedulePage() {
                 key={tab.key}
                 role="tab"
                 type="button"
+                tabIndex={active ? 0 : -1}
                 aria-selected={active}
                 onClick={() => handleSelectListFilter(tab.key)}
-                className={`min-h-8 rounded-lg px-3 py-1 text-xs font-semibold transition-crisp ${
+                onKeyDown={(event) =>
+                  handleTablistKeyDown(
+                    event,
+                    SCHEDULE_LIST_TABS.map((t) => t.key),
+                    effectiveFilter,
+                    handleSelectListFilter,
+                  )
+                }
+                className={`min-h-8 rounded-lg px-3 py-1 text-xs font-semibold transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
                   active
                     ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -153,8 +196,9 @@ export function SchedulePage() {
             <button
               key={idx}
               type="button"
+              aria-pressed={active}
               onClick={() => setDayOffset(idx)}
-              className={`min-w-[80px] shrink-0 rounded-xl border px-3 py-2 text-left transition-crisp md:min-w-0 ${
+              className={`min-w-[80px] shrink-0 rounded-xl border px-3 py-2 text-left transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] md:min-w-0 ${
                 active
                   ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
@@ -226,35 +270,103 @@ export function SchedulePage() {
               listEntry?.status,
             );
 
+            const canQuickIncrement = Boolean(
+              accessToken &&
+                listEntry?.id &&
+                (listEntry.status === 'CURRENT' ||
+                  listEntry.status === 'PLANNING' ||
+                  listEntry.status === 'REPEATING') &&
+                (!item.media.episodes || (listEntry.progress ?? 0) < item.media.episodes),
+            );
+            const isIncrementing = Boolean(listEntry?.id && pendingEntryIds[listEntry.id]);
+
+            const handleQuickIncrement = () => {
+              if (!listEntry?.id || isIncrementing) {
+                return;
+              }
+              const previousProgress = listEntry.progress ?? 0;
+              const previousStatus = listEntry.status;
+              const nextProgress = item.media.episodes
+                ? Math.min(item.media.episodes, previousProgress + 1)
+                : previousProgress + 1;
+              if (nextProgress === previousProgress) {
+                return;
+              }
+              const nextStatus =
+                item.media.episodes && nextProgress >= item.media.episodes
+                  ? 'COMPLETED'
+                  : previousStatus === 'PLANNING'
+                    ? 'CURRENT'
+                    : previousStatus;
+
+              setPendingEntryIds((prev) => ({ ...prev, [listEntry.id]: true }));
+              updateProgress.mutate(
+                {
+                  entryId: listEntry.id,
+                  mediaId: item.mediaId,
+                  progress: nextProgress,
+                  status: nextStatus ?? undefined,
+                },
+                {
+                  onSuccess() {
+                    addToast({
+                      variant: 'success',
+                      message: `${title} · Episode ${nextProgress}`,
+                      action: {
+                        label: 'Undo',
+                        onClick: () => {
+                          updateProgress.mutate({
+                            entryId: listEntry.id,
+                            mediaId: item.mediaId,
+                            progress: previousProgress,
+                            status: previousStatus ?? undefined,
+                          });
+                        },
+                      },
+                    });
+                  },
+                  onSettled() {
+                    setPendingEntryIds((prev) => {
+                      const next = { ...prev };
+                      delete next[listEntry.id];
+                      return next;
+                    });
+                  },
+                },
+              );
+            };
+
             return (
-              <button
+              <article
                 key={item.id}
-                type="button"
-                onClick={() => navigate(`/media/${item.mediaId}`)}
-                className="group flex flex-col overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-left shadow-token-xs transition-crisp hover:border-[var(--border-strong)] active:scale-[0.98]"
+                className="group flex flex-col overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 shadow-token-xs transition-crisp hover:border-[var(--border-strong)]"
               >
-                <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
-                  {cover ? (
-                    <img
-                      src={cover}
-                      alt={title}
-                      loading="lazy"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : null}
+                <button
+                  type="button"
+                  onClick={() => navigate(`/media/${item.mediaId}`)}
+                  className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] rounded-lg"
+                >
+                  <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
+                    {cover ? (
+                      <img
+                        src={cover}
+                        alt={title}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : null}
 
-                  <span className="tabular-nums absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-md bg-slate-900/85 px-1.5 py-0.5 text-[10px] font-semibold text-white md:bg-slate-900/75 md:backdrop-blur-xs">
-                    <Clock className="h-2.5 w-2.5" strokeWidth={1.75} aria-hidden="true" />
-                    {formatLocalTime(item.airingAt)}
-                  </span>
+                    <span className="tabular-nums absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-md bg-slate-900/85 px-1.5 py-0.5 text-[10px] font-semibold text-white md:bg-slate-900/75 md:backdrop-blur-xs">
+                      <Clock className="h-2.5 w-2.5" strokeWidth={1.75} aria-hidden="true" />
+                      {formatLocalTime(item.airingAt)}
+                    </span>
 
-                  <span className="tabular-nums absolute right-1.5 top-1.5 rounded-md bg-[var(--accent-primary)] px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-token-xs">
-                    {formatCountdown(item.timeUntilAiring)}
-                  </span>
-                </div>
+                    <span className="tabular-nums absolute right-1.5 top-1.5 rounded-md bg-[var(--accent-solid)] px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-token-xs">
+                      {formatCountdown(item.timeUntilAiring)}
+                    </span>
+                  </div>
 
-                <div className="mt-2 flex min-w-0 flex-1 flex-col justify-between gap-1.5">
-                  <div>
+                  <div className="mt-2 min-w-0">
                     <h2 className="line-clamp-2 text-xs font-semibold leading-snug text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] sm:text-sm">
                       {title}
                     </h2>
@@ -262,23 +374,37 @@ export function SchedulePage() {
                       Episode {item.episode} · {formatMediaFormat(item.media.format)}
                     </p>
                   </div>
+                </button>
 
-                  {listEntry?.status || behindCount > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1 text-[10px] font-semibold tabular-nums">
+                {listEntry?.status || behindCount > 0 || canQuickIncrement ? (
+                  <div className="mt-2 flex items-center justify-between gap-1.5 text-[10px] font-semibold tabular-nums">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1">
                       {listEntry?.status ? (
                         <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[var(--accent-ink)]">
                           {formatListStatusLabel(listEntry.status, 'ANIME')}
                         </span>
                       ) : null}
                       {behindCount > 0 ? (
-                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-700 dark:text-amber-300">
+                        <span className="rounded bg-[var(--status-paused-bg)] px-1.5 py-0.5 text-[var(--status-paused-text)]">
                           Behind {behindCount} ep
                         </span>
                       ) : null}
                     </div>
-                  ) : null}
-                </div>
-              </button>
+                    {canQuickIncrement ? (
+                      <button
+                        type="button"
+                        disabled={isIncrementing}
+                        onClick={handleQuickIncrement}
+                        aria-label={`Increment ${title} episode progress`}
+                        className="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-0.5 rounded-lg bg-[var(--accent-solid)] px-2 text-[11px] font-semibold text-white shadow-token-xs transition-crisp hover:bg-[var(--accent-hover)] disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
+                      >
+                        <Plus className="h-3 w-3" strokeWidth={2.25} aria-hidden="true" />
+                        1
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </article>
             );
           })}
         </div>

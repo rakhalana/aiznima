@@ -44,6 +44,7 @@ import type {
 } from '@/shared/api/types';
 import { Button } from '@/shared/components/Button';
 import { MediaCard } from '@/shared/components/MediaCard';
+import { SegmentedTabs } from '@/shared/components/SegmentedTabs';
 import { MediaCardSkeleton, MediaRowSkeleton } from '@/shared/components/Skeleton';
 import { EmptyState, ErrorState } from '@/shared/components/StateFeedback';
 import { ViewModeToggle } from '@/shared/components/ViewModeToggle';
@@ -53,6 +54,7 @@ import { useIsAdultFilter } from '@/shared/hooks/useIsAdultFilter';
 import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLanguage';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { usePrefsStore } from '@/shared/stores/usePrefsStore';
+import { formatMediaFormat, formatMediaStatus } from '@/shared/utils/formatters';
 
 const SEARCH_TABS: Array<{
   type: SearchEntityType;
@@ -214,7 +216,7 @@ export function SearchPage() {
   const debouncedQuery = useDebounce(searchInput, 450);
   const pendingUserEditRef = useRef(false);
 
-  const { allowAdult, isAdultQueryArg } = useIsAdultFilter();
+  const { allowAdult, isAdultQueryArg } = useIsAdultFilter({ context: 'search' });
   const preferredLanguage = usePreferredTitleLanguage();
   const accessToken = useAuthStore((state) => state.accessToken);
   const viewer = useAuthStore((state) => state.viewer);
@@ -609,11 +611,161 @@ export function SearchPage() {
 
   const handleSwitchType = (type: SearchEntityType) => {
     pendingUserEditRef.current = false;
+    const isPrevMedia = urlFilters.type === 'ANIME' || urlFilters.type === 'MANGA';
+    const isNextMedia = type === 'ANIME' || type === 'MANGA';
+
+    if (isPrevMedia && isNextMedia) {
+      const nextFilters: SearchFilters = {
+        ...createDefaultSearchFilters(type, searchInput),
+        status: urlFilters.status,
+        year: urlFilters.year,
+        genres: urlFilters.genres,
+        tags: urlFilters.tags,
+        tagCategories: urlFilters.tagCategories,
+        sort: urlFilters.sort,
+      };
+      setSearchParams(serializeFilters(nextFilters), { replace: true });
+      return;
+    }
+
     setSearchParams(
       serializeFilters(createDefaultSearchFilters(type, searchInput)),
       { replace: true },
     );
   };
+
+  interface ActiveChip {
+    key: string;
+    label: string;
+    onRemove: () => void;
+  }
+
+  const activeChips: ActiveChip[] = [];
+  if (urlFilters.type === 'ANIME' || urlFilters.type === 'MANGA') {
+    if (urlFilters.format) {
+      activeChips.push({
+        key: `format-${urlFilters.format}`,
+        label: formatMediaFormat(urlFilters.format),
+        onRemove: () =>
+          setSearchParams(serializeFilters({ ...urlFilters, format: undefined }), {
+            replace: true,
+          }),
+      });
+    }
+    if (urlFilters.status) {
+      activeChips.push({
+        key: `status-${urlFilters.status}`,
+        label: formatMediaStatus(urlFilters.status),
+        onRemove: () =>
+          setSearchParams(serializeFilters({ ...urlFilters, status: undefined }), {
+            replace: true,
+          }),
+      });
+    }
+    if (urlFilters.type === 'ANIME' && urlFilters.season) {
+      activeChips.push({
+        key: `season-${urlFilters.season}`,
+        label: urlFilters.season.charAt(0) + urlFilters.season.slice(1).toLowerCase(),
+        onRemove: () =>
+          setSearchParams(serializeFilters({ ...urlFilters, season: undefined }), {
+            replace: true,
+          }),
+      });
+    }
+    if (urlFilters.year) {
+      activeChips.push({
+        key: `year-${urlFilters.year}`,
+        label: String(urlFilters.year),
+        onRemove: () =>
+          setSearchParams(serializeFilters({ ...urlFilters, year: undefined }), {
+            replace: true,
+          }),
+      });
+    }
+    for (const genre of urlFilters.genres) {
+      activeChips.push({
+        key: `genre-${genre}`,
+        label: genre,
+        onRemove: () =>
+          setSearchParams(
+            serializeFilters({
+              ...urlFilters,
+              genres: urlFilters.genres.filter((g) => g !== genre),
+            }),
+            { replace: true },
+          ),
+      });
+    }
+    for (const tag of urlFilters.tags) {
+      activeChips.push({
+        key: `tag-${tag}`,
+        label: `Tag: ${tag}`,
+        onRemove: () =>
+          setSearchParams(
+            serializeFilters({
+              ...urlFilters,
+              tags: urlFilters.tags.filter((t) => t !== tag),
+            }),
+            { replace: true },
+          ),
+      });
+    }
+    for (const category of urlFilters.tagCategories) {
+      activeChips.push({
+        key: `tagCat-${category}`,
+        label: category,
+        onRemove: () =>
+          setSearchParams(
+            serializeFilters({
+              ...urlFilters,
+              tagCategories: urlFilters.tagCategories.filter((c) => c !== category),
+            }),
+            { replace: true },
+          ),
+      });
+    }
+    if (urlFilters.sort !== 'TRENDING_DESC') {
+      activeChips.push({
+        key: `sort-${urlFilters.sort}`,
+        label: `Sort: ${urlFilters.sort.replace(/_/g, ' ').toLowerCase()}`,
+        onRemove: () =>
+          setSearchParams(
+            serializeFilters({ ...urlFilters, sort: 'TRENDING_DESC' }),
+            { replace: true },
+          ),
+      });
+    }
+  } else if (urlFilters.type === 'CHARACTER' || urlFilters.type === 'STAFF') {
+    if (urlFilters.isBirthday) {
+      activeChips.push({
+        key: 'birthday',
+        label: 'Birthday Today',
+        onRemove: () =>
+          setSearchParams(serializeFilters({ ...urlFilters, isBirthday: undefined }), {
+            replace: true,
+          }),
+      });
+    }
+  } else if (urlFilters.type === 'STUDIO' && urlFilters.animationStudioOnly) {
+    activeChips.push({
+      key: 'animOnly',
+      label: 'Animation Studios Only',
+      onRemove: () =>
+        setSearchParams(
+          serializeFilters({ ...urlFilters, animationStudioOnly: undefined }),
+          { replace: true },
+        ),
+    });
+  } else if (urlFilters.type === 'USER' && urlFilters.isModerator) {
+    activeChips.push({
+      key: 'mod',
+      label: 'Moderators Only',
+      onRemove: () =>
+        setSearchParams(serializeFilters({ ...urlFilters, isModerator: undefined }), {
+          replace: true,
+        }),
+    });
+  }
 
   const isCompactInfoGrid = urlFilters.type === 'STUDIO' || urlFilters.type === 'USER';
   const resultsGridClass =
@@ -634,27 +786,15 @@ export function SearchPage() {
             </p>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Search category"
-            className="flex w-full items-center gap-0.5 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 sm:gap-1 sm:p-1 lg:inline-flex lg:w-auto"
-          >
-            {SEARCH_TABS.map((tab) => (
-              <button
-                key={tab.type}
-                role="tab"
-                type="button"
-                aria-selected={urlFilters.type === tab.type}
-                onClick={() => handleSwitchType(tab.type)}
-                className={`flex-auto whitespace-nowrap rounded-lg px-1.5 py-1.5 text-center text-[11px] font-semibold transition-crisp sm:px-3 sm:text-xs ${urlFilters.type === tab.type
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedTabs
+            ariaLabel="Search category"
+            value={urlFilters.type}
+            options={SEARCH_TABS.map((t) => ({ value: t.type, label: t.label }))}
+            onChange={handleSwitchType}
+            stretch
+            className="no-scrollbar w-full overflow-x-auto p-0.5 sm:gap-1 sm:p-1 lg:inline-flex lg:w-auto lg:overflow-visible"
+            tabClassName="shrink-0 px-2 py-1.5 text-[11px] sm:px-3 sm:text-xs"
+          />
         </div>
 
         <div className="flex gap-2">
@@ -674,7 +814,7 @@ export function SearchPage() {
               }}
               placeholder={activeTabMeta.placeholder}
               aria-label="Search AniList catalog"
-              className="min-h-11 w-full rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-9 pr-9 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] shadow-token-xs focus:border-[var(--accent-primary)] focus:outline-none sm:pl-10"
+              className="min-h-11 w-full rounded-[10px] border border-[var(--border-input)] bg-[var(--bg-surface)] pl-9 pr-9 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] shadow-token-xs focus-visible:border-[var(--border-focus)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] sm:pl-10"
             />
             {searchInput ? (
               <button
@@ -711,12 +851,29 @@ export function SearchPage() {
           >
             <span>Filters</span>
             {activeFilterCount > 0 ? (
-              <span className="tabular-nums rounded-full bg-[var(--accent-primary)] px-1.5 py-0.5 text-[10px] font-bold text-white">
+              <span className="tabular-nums rounded-full bg-[var(--accent-solid)] px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {activeFilterCount}
               </span>
             ) : null}
           </Button>
         </div>
+
+        {activeChips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={chip.onRemove}
+                aria-label={`Remove filter ${chip.label}`}
+                className="inline-flex min-h-7 items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-ink)] transition-crisp hover:opacity-85"
+              >
+                <span>{chip.label}</span>
+                <X className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        ) : null}
       </header>
 
       {needsUserSearchPrompt ? (
@@ -805,6 +962,7 @@ export function SearchPage() {
 
       {!hasPreconditionPrompt && resultCount > 0 ? (
         <>
+          <h2 className="sr-only">Search results</h2>
           {urlFilters.type === 'ANIME' || urlFilters.type === 'MANGA' ? (
             <div className={resultsGridClass}>
               {mediaItems.map((item) => (
@@ -879,7 +1037,18 @@ export function SearchPage() {
             </div>
           ) : null}
 
-          {!isActiveBrowse && activeInfiniteQuery.hasNextPage ? (
+          {!isActiveBrowse && isActiveError ? (
+            <ErrorState
+              isOffline={activeError instanceof NetworkError}
+              title="Unable to load more results"
+              message={
+                activeError instanceof Error
+                  ? activeError.message
+                  : 'Unable to fetch the next page.'
+              }
+              onRetry={() => void activeInfiniteQuery.fetchNextPage()}
+            />
+          ) : !isActiveBrowse && activeInfiniteQuery.hasNextPage ? (
             <div className="flex justify-center pt-2">
               <Button
                 variant="secondary"

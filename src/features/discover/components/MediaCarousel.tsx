@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { MediaSummary, UserTitleLanguage } from '@/shared/api/types';
 import { MediaCard } from '@/shared/components/MediaCard';
+import { prefersReducedMotion } from '@/shared/utils/formatters';
 
 interface MediaCarouselProps {
   title: string;
@@ -37,7 +38,7 @@ export function MediaCarousel({
   const handleScroll = (direction: -1 | 1) => {
     trackRef.current?.scrollBy({
       left: direction * 360,
-      behavior: 'smooth',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
     });
   };
 
@@ -77,10 +78,11 @@ export function MediaCarousel({
 
           <Link
             to={seeAllTo}
-            className="inline-flex items-center gap-0.5 text-xs font-semibold text-[var(--accent-primary)] hover:text-[var(--accent-hover)] transition-colors"
+            aria-label={`See all ${title}`}
+            className="inline-flex items-center gap-0.5 rounded text-xs font-semibold text-[var(--accent-primary)] hover:text-[var(--accent-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
           >
             See all
-            <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
           </Link>
         </div>
       </div>

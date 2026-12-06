@@ -14,6 +14,7 @@ import type {
 } from '@/shared/api/types';
 import { Button } from '@/shared/components/Button';
 import { MediaCard } from '@/shared/components/MediaCard';
+import { handleTablistKeyDown } from '@/shared/components/SegmentedTabs';
 import { SelectDropdown, type SelectOption } from '@/shared/components/SelectDropdown';
 import { MediaCardSkeleton, MediaRowSkeleton } from '@/shared/components/Skeleton';
 import { EmptyState, ErrorState } from '@/shared/components/StateFeedback';
@@ -27,6 +28,7 @@ import {
   formatSeasonLabel,
   getCurrentAndNextSeason,
   parseSeasonFromParams,
+  prefersReducedMotion,
   type SeasonPeriod,
 } from '@/shared/utils/formatters';
 
@@ -127,7 +129,11 @@ export function SeasonalPage() {
   useEffect(() => {
     const el = activeTabRef.current;
     if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      el.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
     }
   }, [activeSeason.season, activeSeason.year]);
 
@@ -191,7 +197,9 @@ export function SeasonalPage() {
         </div>
         <p className="text-xs text-[var(--text-secondary)] md:text-sm tabular-nums">
           {activeSeasonLabel}
-          {typeof totalCount === 'number' && totalCount > 0 ? ` ` : ''}
+          {typeof totalCount === 'number' && totalCount > 0
+            ? ` · ${totalCount.toLocaleString()} titles`
+            : ''}
         </p>
       </header>
 
@@ -204,16 +212,34 @@ export function SeasonalPage() {
         {seasons.map((period) => {
           const active = isSameSeason(period, activeSeason);
           const label = formatSeasonLabel(period.season, period.year);
+          const periodKey = `${period.season}-${period.year}`;
+          const seasonKeys = seasons.map((s) => `${s.season}-${s.year}`);
 
           return (
             <button
-              key={`${period.season}-${period.year}`}
+              key={periodKey}
               ref={active ? activeTabRef : undefined}
               type="button"
               role="tab"
+              tabIndex={active ? 0 : -1}
               aria-selected={active}
               onClick={() => handleSelectSeason(period)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${active
+              onKeyDown={(event) =>
+                handleTablistKeyDown(
+                  event,
+                  seasonKeys,
+                  `${activeSeason.season}-${activeSeason.year}`,
+                  (nextKey) => {
+                    const matched = seasons.find(
+                      (s) => `${s.season}-${s.year}` === nextKey,
+                    );
+                    if (matched) {
+                      handleSelectSeason(matched);
+                    }
+                  },
+                )
+              }
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${active
                 ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                 : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                 }`}

@@ -89,6 +89,8 @@ const SEARCH_MEDIA_QUERY = `
     $status: MediaStatus
     $season: MediaSeason
     $seasonYear: Int
+    $startDate_greater: FuzzyDateInt
+    $startDate_lesser: FuzzyDateInt
     $genre_in: [String]
     $tag_in: [String]
     $tagCategory_in: [String]
@@ -111,6 +113,8 @@ const SEARCH_MEDIA_QUERY = `
         status: $status
         season: $season
         seasonYear: $seasonYear
+        startDate_greater: $startDate_greater
+        startDate_lesser: $startDate_lesser
         genre_in: $genre_in
         tag_in: $tag_in
         tagCategory_in: $tagCategory_in
@@ -569,6 +573,8 @@ export function useSearchMediaQuery(
         pageParam === 1 && normalizedSearch.length >= 2 && !hasTagFilters;
 
       const executeQuery = async (searchTerm: string | undefined, pageNum: number, withChars: boolean) => {
+        const yearFilter = filters.year;
+        const isMangaYear = mediaType === 'MANGA' && Boolean(yearFilter);
         const raw = await anilistRequest<SearchMediaRaw>(
           SEARCH_MEDIA_QUERY,
           {
@@ -579,7 +585,9 @@ export function useSearchMediaQuery(
             format: filters.format || undefined,
             status: filters.status || undefined,
             season: mediaType === 'ANIME' ? filters.season || undefined : undefined,
-            seasonYear: filters.year || undefined,
+            seasonYear: mediaType === 'ANIME' ? yearFilter || undefined : undefined,
+            startDate_greater: isMangaYear && yearFilter ? (yearFilter - 1) * 10000 + 1231 : undefined,
+            startDate_lesser: isMangaYear && yearFilter ? (yearFilter + 1) * 10000 + 101 : undefined,
             genre_in: filters.genres.length > 0 ? filters.genres : undefined,
             tag_in: filters.tags.length > 0 ? filters.tags : undefined,
             tagCategory_in:

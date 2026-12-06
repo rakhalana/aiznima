@@ -1,13 +1,17 @@
-import { useMemo, useState } from 'react';
-import { ArrowLeft, Compass, LayoutGrid, Rows3, Sparkles } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useMemo } from 'react';
+import { ArrowLeft, Compass, Sparkles } from 'lucide-react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLoginPromptStore } from '@/features/auth/stores/useLoginPromptStore';
 import { usePersonalizedTaste } from '@/features/taste/hooks/usePersonalizedTaste';
 import type { MediaSummary, MediaType } from '@/shared/api/types';
 import { MediaCard } from '@/shared/components/MediaCard';
+import { SegmentedTabs } from '@/shared/components/SegmentedTabs';
 import { MediaCardSkeleton } from '@/shared/components/Skeleton';
 import { EmptyState, ErrorState } from '@/shared/components/StateFeedback';
+import { ViewModeToggle } from '@/shared/components/ViewModeToggle';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
 import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLanguage';
+import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { usePrefsStore } from '@/shared/stores/usePrefsStore';
 
 type RecommendationFilter = 'ALL' | 'HIDDEN_GEMS' | 'IN_PLANNING';
@@ -20,19 +24,23 @@ const FILTER_OPTIONS: Array<{ id: RecommendationFilter; label: string }> = [
 
 export function RecommendedPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const storeType = usePrefsStore((state) => state.activeMediaType);
   const setActiveMediaType = usePrefsStore((state) => state.setActiveMediaType);
-  const viewMode = usePrefsStore((state) => state.listViewMode);
-  const setViewMode = usePrefsStore((state) => state.setListViewMode);
+  const viewMode = usePrefsStore((state) => state.recommendedViewMode);
+  const setViewMode = usePrefsStore((state) => state.setRecommendedViewMode);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const openLoginPrompt = useLoginPromptStore((state) => state.openLoginPrompt);
   const preferredLanguage = usePreferredTitleLanguage();
 
   const rawType = searchParams.get('type');
   const mediaType: MediaType =
     rawType === 'MANGA' || rawType === 'ANIME' ? rawType : storeType;
+  const rawFilter = searchParams.get('filter');
+  const filter: RecommendationFilter =
+    rawFilter === 'HIDDEN_GEMS' || rawFilter === 'IN_PLANNING' ? rawFilter : 'ALL';
   useDocumentTitle('Recommended For You');
-
-  const [filter, setFilter] = useState<RecommendationFilter>('ALL');
 
   const {
     profile,
@@ -56,10 +64,20 @@ export function RecommendedPage() {
     }
   }, [recommendations, filter]);
 
+  const setFilter = (nextFilter: RecommendationFilter) => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('type', mediaType);
+    if (nextFilter === 'ALL') {
+      nextParams.delete('filter');
+    } else {
+      nextParams.set('filter', nextFilter);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
   const handleSelectType = (nextType: MediaType) => {
     setActiveMediaType(nextType);
     setSearchParams({ type: nextType }, { replace: true });
-    setFilter('ALL');
   };
 
   const handleSelectMedia = (media: MediaSummary) => {
@@ -74,51 +92,29 @@ export function RecommendedPage() {
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] md:min-h-9"
         >
-          <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           Back to Discover
         </button>
 
         <div className="flex items-center gap-2">
-          <div
-            role="tablist"
-            aria-label="Recommended media type"
-            className="inline-flex rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
-          >
-            {(['ANIME', 'MANGA'] as const).map((type) => {
-              const active = mediaType === type;
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleSelectType(type)}
-                  className={`rounded-lg px-3 py-1 text-xs font-semibold transition-crisp ${active
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                >
-                  {type === 'ANIME' ? 'Anime' : 'Manga'}
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedTabs
+            ariaLabel="Recommended media type"
+            size="sm"
+            value={mediaType}
+            options={[
+              { value: 'ANIME', label: 'Anime' },
+              { value: 'MANGA', label: 'Manga' },
+            ]}
+            onChange={handleSelectType}
+          />
 
-          <button
-            type="button"
-            onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}
-            aria-label={viewMode === 'grid' ? 'Switch to row view' : 'Switch to grid view'}
-            aria-pressed={viewMode === 'list'}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] shadow-token-xs transition-crisp hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-          >
-            {viewMode === 'grid' ? (
-              <Rows3 className="h-4 w-4" strokeWidth={1.75} />
-            ) : (
-              <LayoutGrid className="h-4 w-4" strokeWidth={1.75} />
-            )}
-          </button>
+          <ViewModeToggle
+            mode={viewMode}
+            size="sm"
+            onToggle={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}
+          />
         </div>
       </div>
 
@@ -184,9 +180,23 @@ export function RecommendedPage() {
         <EmptyState
           icon={<Compass className="h-6 w-6" strokeWidth={1.75} />}
           title="Not enough taste data yet"
-          description="Log in with AniList and track at least 3 titles to unlock personalized recommendations."
-          actionLabel="Back to Discover"
-          onAction={() => navigate('/')}
+          description={
+            accessToken
+              ? 'Track and rate at least 3 titles in your list to unlock personalized recommendations.'
+              : 'Log in with AniList and track at least 3 titles to unlock personalized recommendations.'
+          }
+          actionLabel={accessToken ? 'Back to Discover' : 'Login with AniList'}
+          onAction={
+            accessToken
+              ? () => navigate('/')
+              : () =>
+                  openLoginPrompt(
+                    'Log in with AniList to generate recommendations from your personal list.',
+                    location.pathname + location.search,
+                  )
+          }
+          secondaryActionLabel={accessToken ? undefined : 'Back to Discover'}
+          onSecondaryAction={accessToken ? undefined : () => navigate('/')}
         />
       ) : filteredItems.length === 0 ? (
         <EmptyState
@@ -197,32 +207,42 @@ export function RecommendedPage() {
           onAction={() => setFilter('ALL')}
         />
       ) : viewMode === 'list' ? (
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-3">
-          {filteredItems.map((item) => (
-            <MediaCard
-              key={item.media.id}
-              media={item.media}
-              layout="list"
-              preferredLanguage={preferredLanguage}
-              subtitleHint={item.subtitleHint}
-              statusLabelOverride={item.inPlanning ? 'In Planning' : null}
-              onSelect={handleSelectMedia}
-            />
-          ))}
-        </div>
+        <section aria-labelledby="recommended-results-heading">
+          <h2 id="recommended-results-heading" className="sr-only">
+            Recommended titles
+          </h2>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-3">
+            {filteredItems.map((item) => (
+              <MediaCard
+                key={item.media.id}
+                media={item.media}
+                layout="list"
+                preferredLanguage={preferredLanguage}
+                subtitleHint={item.subtitleHint}
+                statusLabelOverride={item.inPlanning ? 'In Planning' : null}
+                onSelect={handleSelectMedia}
+              />
+            ))}
+          </div>
+        </section>
       ) : (
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 md:gap-4 lg:grid-cols-5">
-          {filteredItems.map((item) => (
-            <MediaCard
-              key={item.media.id}
-              media={item.media}
-              preferredLanguage={preferredLanguage}
-              subtitleHint={item.subtitleHint}
-              statusLabelOverride={item.inPlanning ? 'In Planning' : null}
-              onSelect={handleSelectMedia}
-            />
-          ))}
-        </div>
+        <section aria-labelledby="recommended-results-heading">
+          <h2 id="recommended-results-heading" className="sr-only">
+            Recommended titles
+          </h2>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 md:gap-4 lg:grid-cols-5">
+            {filteredItems.map((item) => (
+              <MediaCard
+                key={item.media.id}
+                media={item.media}
+                preferredLanguage={preferredLanguage}
+                subtitleHint={item.subtitleHint}
+                statusLabelOverride={item.inPlanning ? 'In Planning' : null}
+                onSelect={handleSelectMedia}
+              />
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

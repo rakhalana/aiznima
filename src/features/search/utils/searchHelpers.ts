@@ -175,8 +175,14 @@ export function filterCharacterMedia(
   if (criteria.type === 'ANIME' && criteria.season && media.season !== criteria.season) {
     return false;
   }
-  if (criteria.year && media.seasonYear !== criteria.year) {
-    return false;
+  if (criteria.year) {
+    const mediaYear =
+      media.type === 'MANGA'
+        ? media.startDate?.year ?? media.seasonYear
+        : media.seasonYear ?? media.startDate?.year;
+    if (mediaYear !== criteria.year) {
+      return false;
+    }
   }
   if (
     criteria.genres.length > 0 &&

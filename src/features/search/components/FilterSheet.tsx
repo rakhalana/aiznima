@@ -112,6 +112,15 @@ export function FilterSheet({
   const toggleItem = (list: string[], value: string): string[] =>
     list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 
+  const parsedYear = Number.parseInt(yearInput, 10);
+  const hasInvalidYear =
+    isMedia &&
+    yearInput.length > 0 &&
+    (yearInput.length < 4 ||
+      Number.isNaN(parsedYear) ||
+      parsedYear < 1900 ||
+      parsedYear > 2099);
+
   return (
     <BottomSheetOrModal
       open={open}
@@ -133,6 +142,7 @@ export function FilterSheet({
           <Button
             variant="primary"
             size="sm"
+            disabled={hasInvalidYear}
             onClick={() => {
               onApply(draft);
               onClose();
@@ -189,6 +199,7 @@ export function FilterSheet({
                   maxLength={4}
                   placeholder="e.g. 2026"
                   value={yearInput}
+                  aria-invalid={hasInvalidYear || undefined}
                   onChange={(e) => {
                     const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
                     setYearInput(digits);
@@ -200,8 +211,13 @@ export function FilterSheet({
                       year: isValidYear ? parsed : undefined,
                     }));
                   }}
-                  className="tabular-nums h-10 w-full rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--text-primary)] shadow-token-xs focus-visible:outline-none focus-visible:border-[var(--accent-primary)] focus-visible:ring-2 focus-visible:ring-blue-500/20"
+                  className="tabular-nums h-10 w-full rounded-[10px] border border-[var(--border-input)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--text-primary)] shadow-token-xs focus-visible:outline-none focus-visible:border-[var(--border-focus)] focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
                 />
+                {hasInvalidYear ? (
+                  <span role="alert" className="text-[11px] font-medium text-[var(--error-text)]">
+                    Enter a 4-digit year (1900–2099) or clear this field.
+                  </span>
+                ) : null}
               </label>
             </div>
 
@@ -217,13 +233,14 @@ export function FilterSheet({
                       <button
                         key={season}
                         type="button"
+                        aria-pressed={active}
                         onClick={() =>
                           setDraft((prev) => ({
                             ...prev,
                             season: active ? undefined : season,
                           }))
                         }
-                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-crisp ${active
+                        className={`min-h-8 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${active
                             ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                             : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                           }`}
@@ -248,13 +265,14 @@ export function FilterSheet({
                       <button
                         key={genre}
                         type="button"
+                        aria-pressed={active}
                         onClick={() =>
                           setDraft((prev) => ({
                             ...prev,
                             genres: toggleItem(prev.genres, genre),
                           }))
                         }
-                        className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-crisp ${active
+                        className={`min-h-8 rounded-lg border px-2.5 py-1 text-xs font-medium transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${active
                             ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                             : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                           }`}

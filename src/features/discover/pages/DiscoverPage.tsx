@@ -6,6 +6,7 @@ import { HeroBanner } from '@/features/discover/components/HeroBanner';
 import { MediaCarousel } from '@/features/discover/components/MediaCarousel';
 import { useUnreadNotificationCount } from '@/features/notifications/api/notificationQueries';
 import { usePersonalizedTaste } from '@/features/taste/hooks/usePersonalizedTaste';
+import { SegmentedTabs } from '@/shared/components/SegmentedTabs';
 import { NetworkError } from '@/shared/api/graphqlClient';
 import type { MediaSummary, MediaType } from '@/shared/api/types';
 import { MediaCardSkeleton } from '@/shared/components/Skeleton';
@@ -68,42 +69,24 @@ export function DiscoverPage() {
                 ? `Notifications (${unreadNotificationCount} unread)`
                 : 'Notifications'
             }
-            className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] shadow-token-xs transition-crisp hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 md:hidden"
+            className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] shadow-token-xs transition-crisp hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] md:hidden"
           >
             <Bell className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
             {unreadNotificationCount > 0 ? (
-              <span className="tabular-nums absolute -right-1 -top-1 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[10px] font-bold leading-[18px] text-white shadow-token-xs">
+              <span className="tabular-nums absolute -right-1 -top-1 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[var(--accent-solid)] px-1 text-[10px] font-bold leading-[18px] text-white shadow-token-xs">
                 {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
               </span>
             ) : null}
           </button>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Discover media type"
-          className="inline-flex w-fit rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
-        >
-          {DISCOVER_TABS.map((tab) => {
-            const active = activeMediaType === tab.type;
-            return (
-              <button
-                key={tab.type}
-                role="tab"
-                type="button"
-                aria-selected={active}
-                onClick={() => setActiveMediaType(tab.type)}
-                className={`min-h-8 rounded-lg px-3.5 py-1 text-xs font-semibold transition-crisp ${
-                  active
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedTabs
+          ariaLabel="Discover media type"
+          value={activeMediaType}
+          options={DISCOVER_TABS.map((t) => ({ value: t.type, label: t.label }))}
+          onChange={(type) => void setActiveMediaType(type)}
+          className="w-fit"
+        />
       </header>
 
       {isLoading && !data ? (

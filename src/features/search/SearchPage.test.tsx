@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLoginPromptStore } from '@/features/auth/stores/useLoginPromptStore';
@@ -1268,5 +1268,84 @@ describe('SearchPage', () => {
     expect(
       Boolean(ufotableEl.compareDocumentPosition(lowerStudioEl) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
+  });
+
+  it('uses startDate bounds instead of seasonYear for Manga Year filters, validates partial Year input, and clears via active chips', async () => {
+    const mangaSearchVars: Array<Record<string, unknown>> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          query?: string;
+          variables?: Record<string, unknown>;
+        };
+        if (body.query?.includes('SearchMetaCollections')) {
+          return new Response(
+            JSON.stringify({ data: { GenreCollection: ['Action'], MediaTagCollection: [] } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (body.variables?.type === 'MANGA') {
+          mangaSearchVars.push(body.variables);
+        }
+
+        return new Response(
+          JSON.stringify({
+            data: {
+              Page: {
+                pageInfo: { total: 1, perPage: 24, currentPage: 1, lastPage: 1, hasNextPage: false },
+                media: [
+                  {
+                    ...makeSearchMedia(30013, 'Oshi no Ko Manga'),
+                    type: 'MANGA',
+                    format: 'MANGA',
+                    season: null,
+                    seasonYear: null,
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/search?type=MANGA']}>
+          <SearchPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Oshi no Ko Manga')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
+    const dialog = await screen.findByRole('dialog', { name: /filter & sort/i });
+    const yearInput = within(dialog).getByLabelText(/^year$/i);
+
+    fireEvent.change(yearInput, { target: { value: '19' } });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/enter a 4-digit year/i);
+
+    fireEvent.change(yearInput, { target: { value: '2020' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /apply filters/i }));
+
+    await waitFor(() => {
+      const yearReq = mangaSearchVars.find((v) => v.startDate_greater === 20191231);
+      expect(yearReq).toBeDefined();
+      expect(yearReq?.startDate_lesser).toBe(20210101);
+      expect(yearReq).not.toHaveProperty('seasonYear');
+    });
+
+    const chip = await screen.findByRole('button', { name: 'Remove filter 2020' });
+    fireEvent.click(chip);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Remove filter 2020' })).not.toBeInTheDocument();
+    });
   });
 });
