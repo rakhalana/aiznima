@@ -177,6 +177,7 @@ function renderMediaRoute(initialEntry: string) {
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
+          <Route path="/" element={<RouteEcho />} />
           <Route path="/media/:id" element={<MediaDetailPage />} />
           <Route path="/character/:id" element={<RouteEcho />} />
           <Route path="/staff/:id" element={<RouteEcho />} />
@@ -618,5 +619,40 @@ describe('MediaDetailPage', () => {
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith('https://anilist.co/manga/118586');
     });
+  });
+
+  it('shows ErrorState with Back to Discover for invalid numeric IDs and guards 18+ document.title before reveal', async () => {
+    const { unmount } = renderMediaRoute('/media/123abc');
+
+    expect(await screen.findByText(/invalid media id/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /back to discover/i }));
+    expect(screen.getByTestId('route-echo')).toHaveTextContent('/');
+    unmount();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            data: {
+              Media: makeDetail({
+                id: 999,
+                isAdult: true,
+                title: { romaji: 'Secret Mature Work', english: null, native: null },
+              }),
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    renderMediaRoute('/media/999');
+    expect(await screen.findByText(/18\+ content hidden/i)).toBeInTheDocument();
+    expect(document.title).toBe('18+ Content — Aiznima');
+
+    fireEvent.click(screen.getByRole('button', { name: /show this entry/i }));
+    expect(await screen.findByRole('heading', { name: 'Secret Mature Work' })).toBeInTheDocument();
+    expect(document.title).toBe('Secret Mature Work — Aiznima');
   });
 });

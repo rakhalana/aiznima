@@ -15,15 +15,18 @@ import {
   type EntityMetaItem,
 } from '@/shared/components/EntityDetailHero';
 import { MediaCard } from '@/shared/components/MediaCard';
+import { SegmentedTabs } from '@/shared/components/SegmentedTabs';
 import { DetailSkeleton, MediaCardSkeleton } from '@/shared/components/Skeleton';
 import { EmptyState, ErrorState } from '@/shared/components/StateFeedback';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
 import { useIsAdultFilter } from '@/shared/hooks/useIsAdultFilter';
 import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLanguage';
+import { useSafeBack } from '@/shared/hooks/useSafeBack';
 import {
   formatFuzzyDate,
   formatMediaFormat,
   formatMediaTitle,
+  parsePositiveIntId,
 } from '@/shared/utils/formatters';
 
 type StaffTab = 'roles' | 'credits';
@@ -49,30 +52,40 @@ function formatYearsActive(yearsActive: number[] | null | undefined): string | n
 export function StaffDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const staffId = Number(id);
+  const safeBack = useSafeBack('/search?type=STAFF');
+  const staffId = parsePositiveIntId(id);
 
+  const [trackedId, setTrackedId] = useState(staffId);
   const [activeTab, setActiveTab] = useState<StaffTab>('roles');
   const [creditFilter, setCreditFilter] = useState<MediaType | undefined>(undefined);
+
+  if (trackedId !== staffId) {
+    setTrackedId(staffId);
+    setActiveTab('roles');
+    setCreditFilter(undefined);
+  }
 
   const { allowAdult } = useIsAdultFilter();
   const preferredLanguage = usePreferredTitleLanguage();
 
-  const detailQuery = useStaffDetailQuery(staffId);
-  const rolesQuery = useStaffCharacterMediaQuery(staffId, activeTab === 'roles');
+  const detailQuery = useStaffDetailQuery(staffId ?? 0);
+  const rolesQuery = useStaffCharacterMediaQuery(staffId ?? 0, activeTab === 'roles');
   const creditsQuery = useStaffMediaQuery(
-    staffId,
+    staffId ?? 0,
     creditFilter,
     activeTab === 'credits',
   );
   useDocumentTitle(detailQuery.data?.name.full ?? 'Staff Details');
 
-  if (!Number.isFinite(staffId) || staffId <= 0) {
+  if (!staffId) {
     return (
       <EmptyState
         title="Invalid staff ID"
         description="The requested staff link does not contain a valid ID."
         actionLabel="Browse Staff"
         onAction={() => navigate('/search?type=STAFF')}
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -94,6 +107,8 @@ export function StaffDetailPage() {
             : 'This staff entry could not be loaded from AniList.'
         }
         onRetry={() => void detailQuery.refetch()}
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -124,7 +139,7 @@ export function StaffDetailPage() {
 
   return (
     <div className="flex flex-col">
-      <DetailTopBar onBack={() => navigate(-1)} shareUrl={shareUrl} />
+      <DetailTopBar onBack={safeBack} shareUrl={shareUrl} />
 
       <div className="space-y-5 md:space-y-6">
         <EntityDetailHero
@@ -166,37 +181,23 @@ export function StaffDetailPage() {
           fallbackIcon={<Briefcase className="h-7 w-7" strokeWidth={1.5} />}
         />
 
-      <div
-        role="tablist"
-        aria-label="Staff work sections"
-        className="inline-flex rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
-      >
-        {STAFF_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`min-h-9 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-crisp ${
-              activeTab === tab.id
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        ariaLabel="Staff work sections"
+        value={activeTab}
+        options={STAFF_TABS.map((t) => ({ value: t.id, label: t.label }))}
+        onChange={setActiveTab}
+        className="w-fit"
+        tabClassName="min-h-9"
+      />
 
       {activeTab === 'roles' ? (
-        rolesQuery.isLoading ? (
+        rolesQuery.isLoading && roleEdges.length === 0 ? (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {Array.from({ length: 6 }).map((_, idx) => (
               <MediaCardSkeleton key={idx} />
             ))}
           </div>
-        ) : rolesQuery.isError ? (
+        ) : rolesQuery.isError && roleEdges.length === 0 ? (
           <ErrorState
             isOffline={rolesQuery.error instanceof NetworkError}
             title="Could not load voice roles"
@@ -288,7 +289,14 @@ export function StaffDetailPage() {
               })}
             </div>
 
-            {rolesQuery.hasNextPage ? (
+            {rolesQuery.isError ? (
+              <ErrorState
+                isOffline={rolesQuery.error instanceof NetworkError}
+                title="Unable to load more voice roles"
+                message="Could not fetch the next page of voice roles."
+                onRetry={() => void rolesQuery.fetchNextPage()}
+              />
+            ) : rolesQuery.hasNextPage ? (
               <div className="flex justify-center pt-2">
                 <Button
                   variant="secondary"
@@ -331,13 +339,13 @@ export function StaffDetailPage() {
             </div>
           </div>
 
-          {creditsQuery.isLoading ? (
+          {creditsQuery.isLoading && creditEdges.length === 0 ? (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
               {Array.from({ length: 6 }).map((_, idx) => (
                 <MediaCardSkeleton key={idx} />
               ))}
             </div>
-          ) : creditsQuery.isError ? (
+          ) : creditsQuery.isError && creditEdges.length === 0 ? (
             <ErrorState
               isOffline={creditsQuery.error instanceof NetworkError}
               title="Could not load staff credits"
@@ -371,7 +379,14 @@ export function StaffDetailPage() {
                 ))}
               </div>
 
-              {creditsQuery.hasNextPage ? (
+              {creditsQuery.isError ? (
+                <ErrorState
+                  isOffline={creditsQuery.error instanceof NetworkError}
+                  title="Unable to load more credits"
+                  message="Could not fetch the next page of staff credits."
+                  onRetry={() => void creditsQuery.fetchNextPage()}
+                />
+              ) : creditsQuery.hasNextPage ? (
                 <div className="flex justify-center pt-2">
                   <Button
                     variant="secondary"

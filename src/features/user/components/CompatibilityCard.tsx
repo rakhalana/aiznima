@@ -128,7 +128,7 @@ export function CompatibilityCard({
             <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
               {sharedTitles.length} shared {unitLabel}
               {compatibility.avgScoreDiff !== null
-                ? ` · Avg score diff ±${Math.round(compatibility.avgScoreDiff)} pts`
+                ? ` · Avg diff ±${Math.round(compatibility.avgScoreDiff)} pts (100-pt scale)`
                 : ''}
               {compatibility.sharedTopGenres.length > 0
                 ? ` · ${compatibility.sharedTopGenres.join(', ')}`
@@ -186,7 +186,7 @@ export function CompatibilityCard({
                   key={item.media.id}
                   type="button"
                   onClick={() => onSelectMedia(item.media.id)}
-                  className="group flex items-center gap-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2 text-left transition-crisp hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                  className="group flex items-center gap-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2 text-left transition-crisp hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
                 >
                   {coverUrl ? (
                     <img

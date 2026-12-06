@@ -14,15 +14,17 @@ import {
   type EntityMetaItem,
 } from '@/shared/components/EntityDetailHero';
 import { MediaCard } from '@/shared/components/MediaCard';
+import { SegmentedTabs, type SegmentedTabOption } from '@/shared/components/SegmentedTabs';
 import { DetailSkeleton, MediaCardSkeleton } from '@/shared/components/Skeleton';
 import { EmptyState, ErrorState } from '@/shared/components/StateFeedback';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
 import { useIsAdultFilter } from '@/shared/hooks/useIsAdultFilter';
 import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLanguage';
-import { formatFuzzyDate } from '@/shared/utils/formatters';
+import { useSafeBack } from '@/shared/hooks/useSafeBack';
+import { formatFuzzyDate, parsePositiveIntId } from '@/shared/utils/formatters';
 
-const MEDIA_FILTERS: Array<{ label: string; value?: MediaType }> = [
-  { label: 'All', value: undefined },
+const MEDIA_FILTERS: Array<SegmentedTabOption<'ALL' | MediaType>> = [
+  { label: 'All', value: 'ALL' },
   { label: 'Anime', value: 'ANIME' },
   { label: 'Manga', value: 'MANGA' },
 ];
@@ -46,25 +48,35 @@ function selectVoiceActors(voiceActors: CharacterMediaEdge['voiceActors']) {
 export function CharacterDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const characterId = Number(id);
+  const safeBack = useSafeBack('/search?type=CHARACTER');
+  const characterId = parsePositiveIntId(id);
 
+  const [trackedId, setTrackedId] = useState(characterId);
   const [mediaFilter, setMediaFilter] = useState<MediaType | undefined>(undefined);
   const [expandedEdgeIds, setExpandedEdgeIds] = useState<Record<number, boolean>>({});
+
+  if (trackedId !== characterId) {
+    setTrackedId(characterId);
+    setMediaFilter(undefined);
+    setExpandedEdgeIds({});
+  }
 
   const { allowAdult } = useIsAdultFilter();
   const preferredLanguage = usePreferredTitleLanguage();
 
-  const detailQuery = useCharacterDetailQuery(characterId);
-  const mediaQuery = useCharacterMediaQuery(characterId, mediaFilter);
+  const detailQuery = useCharacterDetailQuery(characterId ?? 0);
+  const mediaQuery = useCharacterMediaQuery(characterId ?? 0, mediaFilter);
   useDocumentTitle(detailQuery.data?.name.full ?? 'Character Details');
 
-  if (!Number.isFinite(characterId) || characterId <= 0) {
+  if (!characterId) {
     return (
       <EmptyState
         title="Invalid character ID"
         description="The requested character link does not contain a valid ID."
         actionLabel="Browse Characters"
         onAction={() => navigate('/search?type=CHARACTER')}
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -86,6 +98,8 @@ export function CharacterDetailPage() {
             : 'This character could not be loaded from AniList.'
         }
         onRetry={() => void detailQuery.refetch()}
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -111,7 +125,7 @@ export function CharacterDetailPage() {
 
   return (
     <div className="flex flex-col">
-      <DetailTopBar onBack={() => navigate(-1)} shareUrl={shareUrl} />
+      <DetailTopBar onBack={safeBack} shareUrl={shareUrl} />
 
       <div className="space-y-5 md:space-y-6">
         <EntityDetailHero
@@ -143,40 +157,22 @@ export function CharacterDetailPage() {
           <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
             Appearances & Voice Actors
           </h2>
-          <div
-            role="tablist"
-            aria-label="Filter character appearances"
-            className="inline-flex rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5"
-          >
-            {MEDIA_FILTERS.map((item) => {
-              const selected = mediaFilter === item.value;
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setMediaFilter(item.value)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-crisp ${
-                    selected
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedTabs
+            ariaLabel="Filter character appearances"
+            value={mediaFilter ?? 'ALL'}
+            options={MEDIA_FILTERS}
+            onChange={(val) => setMediaFilter(val === 'ALL' ? undefined : val)}
+            className="p-0.5"
+          />
         </div>
 
-        {mediaQuery.isLoading ? (
+        {mediaQuery.isLoading && allEdges.length === 0 ? (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {Array.from({ length: 6 }).map((_, idx) => (
               <MediaCardSkeleton key={idx} />
             ))}
           </div>
-        ) : mediaQuery.isError ? (
+        ) : mediaQuery.isError && allEdges.length === 0 ? (
           <ErrorState
             isOffline={mediaQuery.error instanceof NetworkError}
             title="Could not load appearances"
@@ -251,7 +247,7 @@ export function CharacterDetailPage() {
                           <button
                             type="button"
                             onClick={() => toggleExpandEdge(edge.id)}
-                            className="w-full py-0.5 text-center text-[10px] font-semibold text-[var(--accent-primary)] hover:underline"
+                            className="min-h-7 w-full rounded py-1 text-center text-[11px] font-semibold text-[var(--accent-primary)] hover:underline"
                           >
                             {isExpanded ? 'Show fewer VAs' : `+${extra.length} more languages`}
                           </button>
@@ -263,7 +259,14 @@ export function CharacterDetailPage() {
               })}
             </div>
 
-            {mediaQuery.hasNextPage ? (
+            {mediaQuery.isError ? (
+              <ErrorState
+                isOffline={mediaQuery.error instanceof NetworkError}
+                title="Unable to load more appearances"
+                message="Could not fetch the next page of appearances."
+                onRetry={() => void mediaQuery.fetchNextPage()}
+              />
+            ) : mediaQuery.hasNextPage ? (
               <div className="flex justify-center pt-2">
                 <Button
                   variant="secondary"

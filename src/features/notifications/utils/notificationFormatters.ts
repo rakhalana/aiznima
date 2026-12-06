@@ -68,9 +68,13 @@ export interface PresentedNotification {
 }
 
 export function presentNotification(
-  item: AppNotification,
+  item: AppNotification | null | undefined,
   preferredLanguage: UserTitleLanguage,
-): PresentedNotification {
+): PresentedNotification | null {
+  if (!item || typeof item !== 'object') {
+    return null;
+  }
+
   const timeAgo = formatRelativeTime(item.createdAt);
 
   switch (item.type) {
@@ -228,6 +232,28 @@ export function presentNotification(
         imageShape: 'poster',
         target,
         isAdultMedia: Boolean(item.media?.isAdult),
+      };
+    }
+
+    default: {
+      const unknownItem = item as {
+        id?: number;
+        context?: string | null;
+        user?: { name?: string | null; avatar?: { medium?: string | null; large?: string | null } | null } | null;
+      };
+      return {
+        id: unknownItem.id ?? 0,
+        kind: 'social',
+        title: unknownItem.user?.name ?? 'AniList notification',
+        description: unknownItem.context?.trim() || 'Open AniList to view this notification.',
+        secondaryText: null,
+        timeAgo,
+        imageUrl: unknownItem.user?.avatar?.medium ?? unknownItem.user?.avatar?.large ?? null,
+        imageShape: 'avatar',
+        target: unknownItem.user?.name
+          ? { kind: 'internal', path: `/user/${encodeURIComponent(unknownItem.user.name)}` }
+          : null,
+        isAdultMedia: false,
       };
     }
   }

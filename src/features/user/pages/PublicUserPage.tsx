@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ArrowLeft, Lock, Search, UserX } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useLoginPromptStore } from '@/features/auth/stores/useLoginPromptStore';
 import {
   useMyListQuery,
@@ -19,24 +19,49 @@ import { computeUserCompatibility } from '@/features/user/utils/compatibilityEng
 import { NetworkError } from '@/shared/api/graphqlClient';
 import type { MediaType, ScoreFormat } from '@/shared/api/types';
 import { Button } from '@/shared/components/Button';
+import { handleTablistKeyDown, SegmentedTabs } from '@/shared/components/SegmentedTabs';
 import { DetailSkeleton, MediaRowSkeleton } from '@/shared/components/Skeleton';
 import { EmptyState, ErrorState } from '@/shared/components/StateFeedback';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
 import { useIsAdultFilter } from '@/shared/hooks/useIsAdultFilter';
 import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLanguage';
+import { useSafeBack } from '@/shared/hooks/useSafeBack';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 
 export function PublicUserPage() {
   const { username = '' } = useParams<{ username: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const safeBack = useSafeBack('/search?type=USER');
   const { allowAdult } = useIsAdultFilter();
   const preferredLanguage = usePreferredTitleLanguage();
   const accessToken = useAuthStore((state) => state.accessToken);
   const viewer = useAuthStore((state) => state.viewer);
   const openLoginPrompt = useLoginPromptStore((state) => state.openLoginPrompt);
 
-  const [listType, setListType] = useState<MediaType>('ANIME');
-  const [selectedTab, setSelectedTab] = useState<string>('ALL');
+  const listType: MediaType = searchParams.get('type') === 'MANGA' ? 'MANGA' : 'ANIME';
+  const selectedTab = searchParams.get('tab') ?? 'ALL';
+
+  const setListType = (nextType: MediaType) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextType === 'ANIME') {
+      nextParams.delete('type');
+    } else {
+      nextParams.set('type', nextType);
+    }
+    nextParams.delete('tab');
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const setSelectedTab = (nextTab: string) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === 'ALL') {
+      nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', nextTab);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const {
     data: publicUser,
@@ -96,20 +121,26 @@ export function PublicUserPage() {
     allowAdult,
   ]);
 
+  const filteredCollection = useMemo(() => {
+    if (!listCollection || allowAdult) {
+      return listCollection;
+    }
+    return {
+      ...listCollection,
+      lists: listCollection.lists.map((group) => ({
+        ...group,
+        entries: group.entries.filter((entry) => !entry.media.isAdult),
+      })),
+    };
+  }, [listCollection, allowAdult]);
+
   const tabs = useMemo(
-    () => buildListTabs(listCollection, listType, false),
-    [listCollection, listType],
+    () => buildListTabs(filteredCollection, listType, false),
+    [filteredCollection, listType],
   );
 
   const activeTabGroup = tabs.find((tab) => tab.key === selectedTab) ?? tabs[0]!;
-
-  const visibleEntries = useMemo(
-    () =>
-      (activeTabGroup?.entries ?? []).filter(
-        (entry) => allowAdult || !entry.media.isAdult,
-      ),
-    [activeTabGroup, allowAdult],
-  );
+  const visibleEntries = activeTabGroup?.entries ?? [];
 
   if (isLoading && !publicUser) {
     return <DetailSkeleton />;
@@ -123,6 +154,8 @@ export function PublicUserPage() {
         description={`No AniList profile named "${username}" could be found.`}
         actionLabel="Search Users"
         onAction={() => navigate('/search?type=USER')}
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -133,6 +166,8 @@ export function PublicUserPage() {
         isOffline={error instanceof NetworkError}
         message={error instanceof Error ? error.message : 'Unable to load public profile.'}
         onRetry={() => void refetch()}
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -145,6 +180,8 @@ export function PublicUserPage() {
         description={`No AniList profile named "${username}" could be found.`}
         actionLabel="Search Users"
         onAction={() => navigate('/search?type=USER')}
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -157,10 +194,10 @@ export function PublicUserPage() {
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <button
           type="button"
-          onClick={() => navigate(-1)}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+          onClick={safeBack}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
         >
-          <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           Back
         </button>
 
@@ -187,31 +224,16 @@ export function PublicUserPage() {
             Public List
           </h2>
 
-          <div
-            role="tablist"
-            aria-label="Public list media type"
-            className="inline-flex rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
-          >
-            {(['ANIME', 'MANGA'] as const).map((type) => (
-              <button
-                key={type}
-                role="tab"
-                type="button"
-                aria-selected={listType === type}
-                onClick={() => {
-                  setListType(type);
-                  setSelectedTab('ALL');
-                }}
-                className={`rounded-lg px-3 py-1 text-xs font-semibold transition-crisp ${
-                  listType === type
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {type === 'ANIME' ? 'Anime' : 'Manga'}
-              </button>
-            ))}
-          </div>
+          <SegmentedTabs
+            ariaLabel="Public list media type"
+            size="sm"
+            value={listType}
+            onChange={setListType}
+            options={[
+              { value: 'ANIME', label: 'Anime' },
+              { value: 'MANGA', label: 'Manga' },
+            ]}
+          />
         </div>
 
         {!isOwnProfile && !listIsError ? (
@@ -259,18 +281,33 @@ export function PublicUserPage() {
         ) : (
           <>
             {tabs.length > 1 ? (
-              <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
+              <div
+                role="tablist"
+                aria-label="Public list status filter"
+                className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0"
+              >
                 {tabs.map((tab) => {
                   const active = activeTabGroup?.key === tab.key;
                   return (
                     <button
                       key={tab.key}
+                      role="tab"
                       type="button"
+                      tabIndex={active ? 0 : -1}
+                      aria-selected={active}
                       onClick={() => setSelectedTab(tab.key)}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-crisp ${
+                      onKeyDown={(event) =>
+                        handleTablistKeyDown(
+                          event,
+                          tabs.map((t) => t.key),
+                          activeTabGroup?.key ?? 'ALL',
+                          setSelectedTab,
+                        )
+                      }
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
                         active
                           ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                       }`}
                     >
                       <span>{tab.label}</span>

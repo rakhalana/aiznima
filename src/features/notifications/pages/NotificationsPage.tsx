@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
+  CheckCheck,
   ChevronRight,
   ExternalLink,
   Film,
@@ -13,6 +14,7 @@ import { useNavigate } from 'react-router-dom';
 import { AuthGuard } from '@/app/layouts/AuthGuard';
 import {
   useNotificationsInfiniteQuery,
+  useResetNotificationCountMutation,
   useUnreadNotificationCount,
 } from '@/features/notifications/api/notificationQueries';
 import {
@@ -24,11 +26,14 @@ import {
 import { openExternalUrl } from '@/platform';
 import { NetworkError } from '@/shared/api/graphqlClient';
 import { Button } from '@/shared/components/Button';
+import { SegmentedTabs } from '@/shared/components/SegmentedTabs';
 import { MediaRowSkeleton } from '@/shared/components/Skeleton';
 import { EmptyState, ErrorState } from '@/shared/components/StateFeedback';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
 import { useIsAdultFilter } from '@/shared/hooks/useIsAdultFilter';
 import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLanguage';
+import { useSafeBack } from '@/shared/hooks/useSafeBack';
+import { useToastStore } from '@/shared/stores/useToastStore';
 
 function renderCategoryIcon(item: PresentedNotification) {
   switch (item.kind) {
@@ -49,9 +54,11 @@ function NotificationsContent() {
   const navigate = useNavigate();
   const preferredLanguage = usePreferredTitleLanguage();
   const { allowAdult } = useIsAdultFilter();
+  const addToast = useToastStore((state) => state.addToast);
 
   const [category, setCategory] = useState<NotificationFilterCategory>('ALL');
   const liveUnreadCount = useUnreadNotificationCount();
+  const resetUnreadMutation = useResetNotificationCountMutation();
   const [unreadHighlightCount, setUnreadHighlightCount] = useState<number>(liveUnreadCount);
 
   useEffect(() => {
@@ -73,10 +80,13 @@ function NotificationsContent() {
   } = useNotificationsInfiniteQuery(activeFilter.types);
 
   const items = useMemo(() => {
-    const raw = data?.pages.flatMap((page) => page.Page.notifications) ?? [];
+    const raw = data?.pages.flatMap((page) => page.Page.notifications ?? []) ?? [];
     return raw
       .map((notification) => presentNotification(notification, preferredLanguage))
-      .filter((item) => allowAdult || !item.isAdultMedia);
+      .filter(
+        (item): item is PresentedNotification =>
+          item !== null && (allowAdult || !item.isAdultMedia),
+      );
   }, [data, preferredLanguage, allowAdult]);
 
   const handleItemClick = (item: PresentedNotification) => {
@@ -90,6 +100,15 @@ function NotificationsContent() {
     }
   };
 
+  const handleClearUnread = () => {
+    resetUnreadMutation.mutate(undefined, {
+      onSuccess() {
+        setUnreadHighlightCount(0);
+        addToast({ variant: 'success', message: 'Unread count cleared on AniList.' });
+      },
+    });
+  };
+
   return (
     <div className="space-y-4 md:space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -97,7 +116,7 @@ function NotificationsContent() {
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold tracking-tight md:text-2xl">Notifications</h1>
             {liveUnreadCount > 0 ? (
-              <span className="tabular-nums rounded-full bg-[var(--accent-primary)] px-2 py-0.5 text-[11px] font-bold text-white">
+              <span className="tabular-nums rounded-full bg-[var(--accent-solid)] px-2 py-0.5 text-[11px] font-bold text-white">
                 {liveUnreadCount > 99 ? '99+' : liveUnreadCount} unread
               </span>
             ) : null}
@@ -107,34 +126,32 @@ function NotificationsContent() {
           </p>
         </div>
 
+        {liveUnreadCount > 0 ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            isLoading={resetUnreadMutation.isPending}
+            onClick={handleClearUnread}
+            leftIcon={<CheckCheck className="h-3.5 w-3.5" strokeWidth={1.75} />}
+          >
+            Clear unread
+          </Button>
+        ) : null}
       </header>
 
-      <div
-        role="tablist"
-        aria-label="Filter notifications"
-        className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none"
-      >
-        {NOTIFICATION_FILTERS.map((option) => {
-          const isSelected = category === option.key;
-          return (
-            <button
-              key={option.key}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              onClick={() => setCategory(option.key)}
-              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition-crisp ${isSelected
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedTabs
+        ariaLabel="Filter notifications"
+        variant="pill"
+        value={category}
+        options={NOTIFICATION_FILTERS.map((opt) => ({
+          value: opt.key,
+          label: opt.label,
+        }))}
+        onChange={setCategory}
+        tabClassName="px-3 py-1.5 text-xs"
+      />
 
-      {isLoading ? (
+      {isLoading && items.length === 0 ? (
         <div className="space-y-2.5">
           {Array.from({ length: 5 }).map((_, index) => (
             <MediaRowSkeleton key={index} />
@@ -142,7 +159,7 @@ function NotificationsContent() {
         </div>
       ) : null}
 
-      {isError ? (
+      {isError && items.length === 0 ? (
         <ErrorState
           isOffline={error instanceof NetworkError || error instanceof TypeError}
           message={
@@ -166,7 +183,7 @@ function NotificationsContent() {
         />
       ) : null}
 
-      {!isLoading && !isError && items.length > 0 ? (
+      {items.length > 0 ? (
         <div className="space-y-2">
           {items.map((item, index) => {
             const isUnread = category === 'ALL' && index < unreadHighlightCount;
@@ -178,7 +195,7 @@ function NotificationsContent() {
                 type="button"
                 disabled={!clickable}
                 onClick={() => handleItemClick(item)}
-                className={`group flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${isUnread
+                className={`group flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${isUnread
                     ? 'border-[var(--accent-primary)]/35 bg-[var(--accent-soft)]/50'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-surface)]'
                   } ${clickable ? 'hover:bg-[var(--bg-subtle)] cursor-pointer' : 'cursor-default'}`}
@@ -207,6 +224,7 @@ function NotificationsContent() {
                   <div className="flex items-center gap-1.5">
                     {isUnread ? (
                       <span
+                        role="img"
                         aria-label="Unread notification"
                         className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)]"
                       />
@@ -241,7 +259,18 @@ function NotificationsContent() {
             );
           })}
 
-          {hasNextPage ? (
+          {isError ? (
+            <ErrorState
+              isOffline={error instanceof NetworkError || error instanceof TypeError}
+              title="Unable to load more notifications"
+              message={
+                error instanceof Error
+                  ? error.message
+                  : 'Could not load older notifications.'
+              }
+              onRetry={() => void fetchNextPage()}
+            />
+          ) : hasNextPage ? (
             <div className="flex justify-center pt-2">
               <Button
                 variant="secondary"
@@ -260,17 +289,17 @@ function NotificationsContent() {
 }
 
 export function NotificationsPage() {
-  const navigate = useNavigate();
+  const safeBack = useSafeBack('/');
   useDocumentTitle('Notifications');
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 md:space-y-5">
       <button
         type="button"
-        onClick={() => navigate(-1)}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+        onClick={safeBack}
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
       >
-        <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+        <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         Back
       </button>
 

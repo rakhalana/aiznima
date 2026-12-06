@@ -176,4 +176,101 @@ describe('NotificationsPage', () => {
       expect(screen.getByTestId('route-echo')).toHaveTextContent('/media/154587');
     });
   });
+
+  it('handles null/unknown notification items safely, preserves page 1 on page-2 error, and triggers Clear unread', async () => {
+    useAuthStore.setState({
+      accessToken: 'tok-notif',
+      expiresAt: Date.now() + 60_000,
+      viewer: {
+        id: 1,
+        name: 'Frieren',
+        about: null,
+        avatar: null,
+        bannerImage: null,
+        siteUrl: null,
+        options: null,
+        mediaListOptions: null,
+        statistics: null,
+        favourites: null,
+      },
+    });
+    const resetCalls: Array<boolean | undefined> = [];
+    let page2Fails = true;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          query?: string;
+          variables?: { page?: number; resetNotificationCount?: boolean };
+        };
+        if (body.variables?.resetNotificationCount !== undefined) {
+          resetCalls.push(body.variables.resetNotificationCount);
+        }
+        if (body.query?.includes('UnreadNotificationCount')) {
+          return new Response(
+            JSON.stringify({ data: { Viewer: { unreadNotificationCount: 2 } } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        const page = body.variables?.page ?? 1;
+        if (page === 2 && page2Fails) {
+          return new Response(
+            JSON.stringify({ errors: [{ message: 'Temporary rate error' }] }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            data: {
+              Page: {
+                pageInfo: {
+                  total: 2,
+                  perPage: 25,
+                  currentPage: page,
+                  lastPage: 2,
+                  hasNextPage: page === 1,
+                },
+                notifications:
+                  page === 1
+                    ? [
+                        null,
+                        { id: 901, type: 'FOLLOW_REQUEST_FUTURE', createdAt: 1700000000 },
+                        {
+                          id: 902,
+                          type: 'FOLLOWING',
+                          createdAt: 1700000000,
+                          context: 'started following you',
+                          user: { id: 7, name: 'Himmel', avatar: null },
+                        },
+                      ]
+                    : [],
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+
+    renderNotificationsRoute();
+
+    expect(await screen.findByText('started following you')).toBeInTheDocument();
+    expect(screen.getByText('AniList notification')).toBeInTheDocument();
+
+    // Load more fails on page 2 -> Page 1 stays visible with retry button
+    fireEvent.click(screen.getByRole('button', { name: /load more/i }));
+    expect(await screen.findByText(/unable to load more notifications/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(screen.getByText('started following you')).toBeInTheDocument();
+
+    // Clear unread sends resetNotificationCount: true
+    page2Fails = false;
+    fireEvent.click(screen.getByRole('button', { name: /clear unread/i }));
+    await waitFor(() => {
+      expect(resetCalls).toContain(true);
+    });
+  });
 });

@@ -14,11 +14,13 @@ import { NetworkError } from '@/shared/api/graphqlClient';
 import { Button } from '@/shared/components/Button';
 import { DetailTopBar } from '@/shared/components/DetailTopBar';
 import { FavoriteButton } from '@/shared/components/FavoriteButton';
+import { SegmentedTabs } from '@/shared/components/SegmentedTabs';
 import { DetailSkeleton } from '@/shared/components/Skeleton';
 import { ErrorState } from '@/shared/components/StateFeedback';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
 import { useIsAdultFilter } from '@/shared/hooks/useIsAdultFilter';
 import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLanguage';
+import { useSafeBack } from '@/shared/hooks/useSafeBack';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 import {
   formatCompactCount,
@@ -26,6 +28,7 @@ import {
   formatMeanScore,
   formatMediaFormat,
   formatNextAiringInfo,
+  parsePositiveIntId,
 } from '@/shared/utils/formatters';
 
 const TABS: Array<{ id: MediaDetailTab; label: string }> = [
@@ -39,9 +42,9 @@ const TABS: Array<{ id: MediaDetailTab; label: string }> = [
 export function MediaDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const safeBack = useSafeBack('/');
 
-  const parsedId = Number.parseInt(id ?? '', 10);
-  const validId = !Number.isNaN(parsedId) && parsedId > 0 ? parsedId : null;
+  const validId = parsePositiveIntId(id);
 
   const [trackedId, setTrackedId] = useState(validId);
   const [activeTab, setActiveTab] = useState<MediaDetailTab>('overview');
@@ -61,13 +64,22 @@ export function MediaDetailPage() {
   const openLoginPrompt = useLoginPromptStore((state) => state.openLoginPrompt);
 
   const { data: media, isLoading, isError, error, refetch } = useMediaDetailQuery(validId);
-  useDocumentTitle(media ? getMediaHeroTitle(media, preferredLanguage) : 'Media Details');
+  const isAdultGated = Boolean(media?.isAdult && !allowAdult && !revealedAdult);
+  useDocumentTitle(
+    media
+      ? isAdultGated
+        ? '18+ Content'
+        : getMediaHeroTitle(media, preferredLanguage)
+      : 'Media Details',
+  );
 
   if (!validId) {
     return (
       <ErrorState
         title="Invalid media ID"
         message="The requested media identifier is not valid."
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -82,6 +94,8 @@ export function MediaDetailPage() {
         isOffline={error instanceof NetworkError}
         message={error instanceof Error ? error.message : 'Unable to load media details.'}
         onRetry={() => void refetch()}
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -90,10 +104,10 @@ export function MediaDetailPage() {
     return null;
   }
 
-  if (media.isAdult && !allowAdult && !revealedAdult) {
+  if (isAdultGated) {
     return (
       <AdultContentGate
-        onGoBack={() => navigate(-1)}
+        onGoBack={safeBack}
         onReveal={() => setRevealedAdult(true)}
       />
     );
@@ -124,7 +138,7 @@ export function MediaDetailPage() {
   return (
     <div className="flex flex-col">
       <DetailTopBar
-        onBack={() => navigate(-1)}
+        onBack={safeBack}
         shareUrl={shareUrl}
         hasBanner={Boolean(media.bannerImage)}
       />
@@ -286,27 +300,14 @@ export function MediaDetailPage() {
       </section>
 
       {/* Tabs */}
-      <div
-        role="tablist"
-        aria-label="Media detail sections"
-        className="no-scrollbar mt-4 flex gap-1 overflow-x-auto rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1 md:mt-6 md:inline-flex md:w-fit"
-      >
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            role="tab"
-            type="button"
-            aria-selected={activeTab === tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`min-h-9 shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-crisp ${activeTab === tab.id
-              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-token-xs'
-              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        ariaLabel="Media detail sections"
+        value={activeTab}
+        options={TABS.map((t) => ({ value: t.id, label: t.label }))}
+        onChange={setActiveTab}
+        className="no-scrollbar mt-4 flex overflow-x-auto md:mt-6 md:inline-flex md:w-fit"
+        tabClassName="min-h-9 shrink-0"
+      />
 
       <div className="mt-4 md:mt-6">
         <MediaDetailTabs

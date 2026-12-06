@@ -11,7 +11,6 @@ const MEDIA_DETAIL_QUERY = `
   query MediaDetail($id: Int!) {
     Media(id: $id) {
       ${MEDIA_SUMMARY_FIELDS}
-      weightedScore
       description(asHtml: true)
       duration
       source

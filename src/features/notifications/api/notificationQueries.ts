@@ -1,4 +1,9 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { anilistRequest } from '@/shared/api/graphqlClient';
 import type { AppNotification, NotificationType, PageInfo } from '@/shared/api/types';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
@@ -418,5 +423,30 @@ export function useNotificationsInfiniteQuery(types?: NotificationType[]) {
         : undefined,
     enabled: Boolean(isHydrated && accessToken),
     staleTime: 60 * 1000,
+  });
+}
+
+export function useResetNotificationCountMutation() {
+  const queryClient = useQueryClient();
+  const accessToken = useAuthStore((state) => state.accessToken);
+
+  return useMutation({
+    mutationFn: () =>
+      anilistRequest<NotificationsPageResponse>(NOTIFICATIONS_QUERY, {
+        page: 1,
+        perPage: 1,
+        resetNotificationCount: true,
+      }),
+    onSuccess() {
+      queryClient.setQueryData(['unread-notifications', accessToken], 0);
+      const auth = useAuthStore.getState();
+      if (auth.viewer) {
+        auth.setViewer({
+          ...auth.viewer,
+          unreadNotificationCount: 0,
+        });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['unread-notifications'] });
+    },
   });
 }

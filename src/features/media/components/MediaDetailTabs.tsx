@@ -9,6 +9,8 @@ import { EmptyState } from '@/shared/components/StateFeedback';
 import {
   formatFuzzyDate,
   formatMediaFormat,
+  formatMediaSource,
+  formatMediaStatus,
   formatMediaTitle,
 } from '@/shared/utils/formatters';
 import { sanitizeHtml } from '@/shared/utils/sanitizeHtml';
@@ -67,7 +69,7 @@ export function MediaDetailTabs({
               key={studio.id}
               type="button"
               onClick={() => onSelectStudio?.(studio.id)}
-              className={`rounded-md px-2 py-0.5 text-xs font-semibold transition-crisp ${
+              className={`inline-flex min-h-7 items-center rounded-md px-2.5 py-1 text-xs font-semibold transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
                 studio.isMain
                   ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] hover:opacity-85'
                   : 'border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -88,7 +90,7 @@ export function MediaDetailTabs({
 
     const infoItems: Array<{ label: string; value: ReactNode; fullRow?: boolean }> = [
       { label: 'Format', value: formatMediaFormat(media.format) },
-      { label: 'Status', value: media.status?.replace(/_/g, ' ') ?? 'Unknown' },
+      { label: 'Status', value: formatMediaStatus(media.status) },
       {
         label: media.type === 'ANIME' ? 'Episodes' : 'Chapters',
         value:
@@ -120,7 +122,7 @@ export function MediaDetailTabs({
               ? String(media.seasonYear)
               : '—',
       },
-      { label: 'Source', value: media.source?.replace(/_/g, ' ') ?? 'Unknown' },
+      { label: 'Source', value: formatMediaSource(media.source) },
       { label: 'Start Date', value: formatFuzzyDate(media.startDate) },
       {
         label: 'End Date',
@@ -183,6 +185,7 @@ export function MediaDetailTabs({
               {spoilerTags.length > 0 ? (
                 <button
                   type="button"
+                  aria-pressed={showSpoilers}
                   onClick={() => setShowSpoilers((prev) => !prev)}
                   className="text-xs font-semibold text-[var(--accent-primary)] hover:underline"
                 >

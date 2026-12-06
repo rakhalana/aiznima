@@ -17,6 +17,8 @@ import { EmptyState, ErrorState } from '@/shared/components/StateFeedback';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
 import { useIsAdultFilter } from '@/shared/hooks/useIsAdultFilter';
 import { usePreferredTitleLanguage } from '@/shared/hooks/usePreferredTitleLanguage';
+import { useSafeBack } from '@/shared/hooks/useSafeBack';
+import { parsePositiveIntId } from '@/shared/utils/formatters';
 
 const STUDIO_SORT_OPTIONS: Array<{ value: MediaSort; label: string }> = [
   { value: 'POPULARITY_DESC', label: 'Most Popular' },
@@ -28,25 +30,35 @@ const STUDIO_SORT_OPTIONS: Array<{ value: MediaSort; label: string }> = [
 export function StudioDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const studioId = Number(id);
+  const safeBack = useSafeBack('/search?type=STUDIO');
+  const studioId = parsePositiveIntId(id);
 
+  const [trackedId, setTrackedId] = useState(studioId);
   const [mainOnly, setMainOnly] = useState(false);
   const [sort, setSort] = useState<MediaSort>('POPULARITY_DESC');
+
+  if (trackedId !== studioId) {
+    setTrackedId(studioId);
+    setMainOnly(false);
+    setSort('POPULARITY_DESC');
+  }
 
   const { allowAdult } = useIsAdultFilter();
   const preferredLanguage = usePreferredTitleLanguage();
 
-  const detailQuery = useStudioDetailQuery(studioId);
-  const mediaQuery = useStudioMediaQuery(studioId, sort, mainOnly);
+  const detailQuery = useStudioDetailQuery(studioId ?? 0);
+  const mediaQuery = useStudioMediaQuery(studioId ?? 0, sort, mainOnly);
   useDocumentTitle(detailQuery.data?.name ?? 'Studio Details');
 
-  if (!Number.isFinite(studioId) || studioId <= 0) {
+  if (!studioId) {
     return (
       <EmptyState
         title="Invalid studio ID"
         description="The requested studio link does not contain a valid ID."
         actionLabel="Browse Studios"
         onAction={() => navigate('/search?type=STUDIO')}
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -68,6 +80,8 @@ export function StudioDetailPage() {
             : 'This studio could not be loaded from AniList.'
         }
         onRetry={() => void detailQuery.refetch()}
+        secondaryActionLabel="Back to Discover"
+        onSecondaryAction={() => navigate('/')}
       />
     );
   }
@@ -82,7 +96,7 @@ export function StudioDetailPage() {
 
   return (
     <div className="flex flex-col">
-      <DetailTopBar onBack={() => navigate(-1)} shareUrl={shareUrl} />
+      <DetailTopBar onBack={safeBack} shareUrl={shareUrl} />
 
       <div className="space-y-5 md:space-y-6">
         <EntityDetailHero
@@ -158,13 +172,13 @@ export function StudioDetailPage() {
           </div>
         </div>
 
-        {mediaQuery.isLoading ? (
+        {mediaQuery.isLoading && allEdges.length === 0 ? (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {Array.from({ length: 6 }).map((_, idx) => (
               <MediaCardSkeleton key={idx} />
             ))}
           </div>
-        ) : mediaQuery.isError ? (
+        ) : mediaQuery.isError && allEdges.length === 0 ? (
           <ErrorState
             isOffline={mediaQuery.error instanceof NetworkError}
             title="Could not load studio works"
@@ -199,7 +213,14 @@ export function StudioDetailPage() {
               ))}
             </div>
 
-            {mediaQuery.hasNextPage ? (
+            {mediaQuery.isError ? (
+              <ErrorState
+                isOffline={mediaQuery.error instanceof NetworkError}
+                title="Unable to load more productions"
+                message="Could not fetch the next page of studio credits."
+                onRetry={() => void mediaQuery.fetchNextPage()}
+              />
+            ) : mediaQuery.hasNextPage ? (
               <div className="flex justify-center pt-2">
                 <Button
                   variant="secondary"
