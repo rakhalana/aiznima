@@ -21,6 +21,15 @@ describe('sanitizeHtml', () => {
     expect(clean).toContain('rel="noopener noreferrer"');
   });
 
+  it('preserves span.markdown_spoiler while stripping arbitrary classes', () => {
+    const html =
+      '<p><span class="markdown_spoiler">Secret twist</span> <span class="arbitrary-cls">Normal</span></p>';
+    const clean = sanitizeHtml(html);
+
+    expect(clean).toContain('class="markdown_spoiler"');
+    expect(clean).not.toContain('arbitrary-cls');
+  });
+
   it('returns empty string for null or empty input', () => {
     expect(sanitizeHtml(null)).toBe('');
     expect(sanitizeHtml(undefined)).toBe('');

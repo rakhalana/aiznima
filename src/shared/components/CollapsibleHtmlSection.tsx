@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { SafeHtmlContent } from '@/shared/components/SafeHtmlContent';
 
 const COLLAPSED_HTML_HEIGHT = 112;
 
@@ -68,16 +69,19 @@ export function CollapsibleHtmlSection({
       <h2 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">{title}</h2>
       <div
         onClick={(event) => {
-          if (isClamped && !(event.target as HTMLElement).closest('a')) {
+          if (
+            isClamped &&
+            !(event.target as HTMLElement).closest('a, .markdown_spoiler')
+          ) {
             setExpanded(true);
           }
         }}
         className={`relative ${isClamped ? 'max-h-28 cursor-pointer overflow-hidden' : ''}`}
       >
-        <div
-          ref={contentRef}
+        <SafeHtmlContent
+          contentRef={contentRef}
+          html={html}
           className="prose-sm max-w-none space-y-2 text-sm leading-relaxed text-[var(--text-secondary)] [&_a]:text-[var(--accent-primary)] [&_a]:underline"
-          dangerouslySetInnerHTML={{ __html: html }}
         />
         {isClamped ? (
           <div
@@ -92,7 +96,7 @@ export function CollapsibleHtmlSection({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((prev) => !prev)}
-          className="mt-2 inline-flex items-center gap-1 rounded text-xs font-semibold text-[var(--accent-primary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+          className="mt-2 inline-flex min-h-9 items-center gap-1 rounded text-xs font-semibold text-[var(--accent-primary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
         >
           <span>{expanded ? 'Show less' : 'Read more'}</span>
           <ChevronDown

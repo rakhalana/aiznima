@@ -19,7 +19,7 @@ const ALLOWED_TAGS = [
   'span',
 ];
 
-const ALLOWED_ATTR = ['href', 'target', 'rel'];
+const ALLOWED_ATTR = ['href', 'target', 'rel', 'class'];
 
 let hookRegistered = false;
 
@@ -29,6 +29,12 @@ function ensureExternalLinkHook(): void {
   }
 
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.tagName === 'SPAN' && node.classList?.contains('markdown_spoiler')) {
+      node.setAttribute('class', 'markdown_spoiler');
+    } else {
+      node.removeAttribute('class');
+    }
+
     if (node.tagName === 'A') {
       const href = node.getAttribute('href') ?? '';
       if (!/^https?:\/\//i.test(href)) {

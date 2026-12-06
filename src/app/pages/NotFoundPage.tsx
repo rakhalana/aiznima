@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { Button } from '@/shared/components/Button';
 import { useDocumentTitle } from '@/shared/hooks/useDocumentTitle';
 
 export function NotFoundPage() {
@@ -14,10 +13,11 @@ export function NotFoundPage() {
       <p className="mt-1 text-sm text-[var(--text-secondary)]">
         The page you requested does not exist or may have moved.
       </p>
-      <Link to="/" className="mt-5 inline-block">
-        <Button variant="primary" size="sm">
-          Back to Discover
-        </Button>
+      <Link
+        to="/"
+        className="mt-5 inline-flex min-h-9 items-center justify-center rounded-lg border border-transparent bg-[var(--accent-solid)] px-3 text-xs font-semibold text-white shadow-token-xs transition-crisp hover:bg-[var(--accent-solid-hover)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2"
+      >
+        Back to Discover
       </Link>
     </section>
   );

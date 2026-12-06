@@ -92,7 +92,7 @@ export function MediaCard({
         <button
           type="button"
           onClick={() => onSelect?.(media)}
-          className="flex w-full items-stretch gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-left shadow-token-xs transition-crisp hover:border-[var(--border-strong)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+          className="flex w-full items-stretch gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-left shadow-token-xs transition-crisp hover:border-[var(--border-strong)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
         >
           <div
             style={posterBgStyle}
@@ -156,7 +156,7 @@ export function MediaCard({
       <button
         type="button"
         onClick={() => onSelect?.(media)}
-        className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 focus-visible:ring-offset-2 rounded-[10px]"
+        className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2 rounded-[10px]"
       >
         <div
           style={posterBgStyle}
@@ -172,7 +172,7 @@ export function MediaCard({
           ) : null}
 
           {statusBadgeLabel ? (
-            <span className="absolute right-2 top-2 rounded-md bg-[var(--accent-primary)] px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-token-xs">
+            <span className="absolute right-2 top-2 rounded-md bg-[var(--accent-solid)] px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-token-xs">
               {statusBadgeLabel}
             </span>
           ) : null}

@@ -57,7 +57,7 @@ export function EntityPortraitCard({
         <button
           type="button"
           onClick={onSelect}
-          className="flex w-full items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-left shadow-token-xs transition-crisp hover:border-[var(--border-strong)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+          className="flex w-full items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-left shadow-token-xs transition-crisp hover:border-[var(--border-strong)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
         >
           <div className="h-24 w-[66px] shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
             {portraitContent}
@@ -105,7 +105,7 @@ export function EntityPortraitCard({
       <button
         type="button"
         onClick={onSelect}
-        className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 focus-visible:ring-offset-2 rounded-[10px]"
+        className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2 rounded-[10px]"
       >
         <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] shadow-token-xs transition-crisp group-hover:border-[var(--border-strong)] group-active:scale-[0.98]">
           {portraitContent}
@@ -117,7 +117,7 @@ export function EntityPortraitCard({
           ) : null}
 
           {badgeTopRight ? (
-            <span className="absolute right-2 top-2 rounded-md bg-[var(--accent-primary)] px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-token-xs">
+            <span className="absolute right-2 top-2 rounded-md bg-[var(--accent-solid)] px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-token-xs">
               {badgeTopRight}
             </span>
           ) : null}

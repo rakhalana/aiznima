@@ -8,6 +8,8 @@ interface EmptyStateProps {
   description: string;
   actionLabel?: string;
   onAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
 }
 
 export function EmptyState({
@@ -16,18 +18,29 @@ export function EmptyState({
   description,
   actionLabel,
   onAction,
+  secondaryActionLabel,
+  onSecondaryAction,
 }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-12 text-center shadow-token-xs">
       <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)]">
         {icon ?? <Inbox className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
       </div>
-      <h3 className="text-base font-semibold text-[var(--text-primary)]">{title}</h3>
+      <h2 className="text-base font-semibold text-[var(--text-primary)]">{title}</h2>
       <p className="mt-1 max-w-sm text-sm text-[var(--text-secondary)]">{description}</p>
-      {actionLabel && onAction ? (
-        <Button variant="secondary" size="sm" onClick={onAction} className="mt-4">
-          {actionLabel}
-        </Button>
+      {(actionLabel && onAction) || (secondaryActionLabel && onSecondaryAction) ? (
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          {actionLabel && onAction ? (
+            <Button variant="secondary" size="sm" onClick={onAction}>
+              {actionLabel}
+            </Button>
+          ) : null}
+          {secondaryActionLabel && onSecondaryAction ? (
+            <Button variant="ghost" size="sm" onClick={onSecondaryAction}>
+              {secondaryActionLabel}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -39,6 +52,8 @@ interface ErrorStateProps {
   isOffline?: boolean;
   showingCached?: boolean;
   onRetry?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
 }
 
 export function ErrorState({
@@ -47,6 +62,8 @@ export function ErrorState({
   isOffline = false,
   showingCached = false,
   onRetry,
+  secondaryActionLabel,
+  onSecondaryAction,
 }: ErrorStateProps) {
   return (
     <div
@@ -65,18 +82,26 @@ export function ErrorState({
           Showing cached data
         </span>
       ) : null}
-      <h3 className="text-base font-semibold text-[var(--text-primary)]">{title}</h3>
+      <h2 className="text-base font-semibold text-[var(--text-primary)]">{title}</h2>
       <p className="mt-1 max-w-sm text-sm text-[var(--text-secondary)]">{message}</p>
-      {onRetry ? (
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={onRetry}
-          leftIcon={<RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />}
-          className="mt-4"
-        >
-          Try Again
-        </Button>
+      {onRetry || (secondaryActionLabel && onSecondaryAction) ? (
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          {onRetry ? (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={onRetry}
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />}
+            >
+              Try Again
+            </Button>
+          ) : null}
+          {secondaryActionLabel && onSecondaryAction ? (
+            <Button variant="secondary" size="sm" onClick={onSecondaryAction}>
+              {secondaryActionLabel}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

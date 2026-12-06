@@ -57,10 +57,15 @@ export function SelectDropdown<T extends string = string>({
 }: SelectDropdownProps<T>) {
   const triggerId = useId();
   const labelId = useId();
+  const valueId = useId();
   const listboxId = useId();
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const typeaheadRef = useRef<{ buffer: string; timer: ReturnType<typeof setTimeout> | null }>({
+    buffer: '',
+    timer: null,
+  });
 
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -246,14 +251,55 @@ export function SelectDropdown<T extends string = string>({
         }
         break;
       }
-      default:
+      default: {
+        if (
+          event.key.length === 1 &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey
+        ) {
+          const char = event.key.toLowerCase();
+          if (typeaheadRef.current.timer) {
+            clearTimeout(typeaheadRef.current.timer);
+          }
+          const nextBuffer = typeaheadRef.current.buffer + char;
+          typeaheadRef.current.buffer = nextBuffer;
+          typeaheadRef.current.timer = setTimeout(() => {
+            typeaheadRef.current.buffer = '';
+            typeaheadRef.current.timer = null;
+          }, 500);
+
+          const startIdx = open ? (highlightedIndex + 1) % options.length : 0;
+          const ordered = [
+            ...options.slice(startIdx),
+            ...options.slice(0, startIdx),
+          ];
+          const match =
+            ordered.find((opt) => opt.label.toLowerCase().startsWith(nextBuffer)) ??
+            ordered.find((opt) => opt.label.toLowerCase().startsWith(char));
+          if (match) {
+            const matchIndex = options.findIndex((o) => o.value === match.value);
+            if (matchIndex >= 0) {
+              setHighlightedIndex(matchIndex);
+              if (!open) {
+                setOpen(true);
+              }
+            }
+          }
+        }
         break;
+      }
     }
   };
 
   const isSmall = size === 'sm';
   const baseSurface =
     surface === 'surface' ? 'bg-[var(--bg-surface)]' : 'bg-[var(--bg-canvas)]';
+  const getOptionId = (index: number) => `${listboxId}-opt-${index}`;
+  const activeDescendantId =
+    open && highlightedIndex >= 0 && highlightedIndex < options.length
+      ? getOptionId(highlightedIndex)
+      : undefined;
 
   const menuPortal =
     open && typeof document !== 'undefined'
@@ -262,6 +308,7 @@ export function SelectDropdown<T extends string = string>({
             ref={menuRef}
             id={listboxId}
             role="listbox"
+            data-aiznima-overlay="true"
             aria-labelledby={label ? labelId : undefined}
             aria-label={!label ? ariaLabel : undefined}
             style={{
@@ -285,6 +332,7 @@ export function SelectDropdown<T extends string = string>({
                 return (
                   <button
                     key={option.value}
+                    id={getOptionId(index)}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
@@ -338,20 +386,23 @@ export function SelectDropdown<T extends string = string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={activeDescendantId}
         aria-labelledby={label ? labelId : undefined}
         aria-label={!label ? ariaLabel : undefined}
+        aria-describedby={valueId}
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={handleTriggerKeyDown}
-        className={`flex w-full items-center justify-between gap-2 rounded-[10px] border text-left transition-crisp disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-none focus-visible:border-[var(--accent-primary)] focus-visible:ring-2 focus-visible:ring-blue-500/20 ${
+        className={`flex w-full items-center justify-between gap-2 rounded-[10px] border text-left transition-crisp disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-none focus-visible:border-[var(--border-focus)] focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
           isSmall ? 'h-9 px-3 text-xs font-semibold' : 'h-10 px-3 text-sm font-medium'
         } ${
           open
-            ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] shadow-token-sm ring-2 ring-blue-500/20'
-            : `${baseSurface} border-[var(--border-hairline)] shadow-token-xs hover:border-[var(--border-strong)]`
+            ? 'border-[var(--border-focus)] bg-[var(--bg-surface)] shadow-token-sm ring-2 ring-[var(--border-focus)]'
+            : `${baseSurface} border-[var(--border-input)] shadow-token-xs hover:border-[var(--border-strong)]`
         }`}
       >
         <span
+          id={valueId}
           className={`min-w-0 flex-1 truncate ${
             selectedOption ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
           }`}

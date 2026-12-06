@@ -1,8 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContent } from './App';
+import { useLoginPromptStore } from '@/features/auth/stores/useLoginPromptStore';
 import { useLogoutConfirmStore } from '@/features/auth/stores/useLogoutConfirmStore';
 import { createAppQueryClient } from '@/shared/api/queryClient';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
@@ -20,10 +21,24 @@ function renderWithRoute(initialEntry: string) {
 }
 
 describe('AppShell, AuthGuard & AuthCallback routes', () => {
+  beforeAll(async () => {
+    await Promise.all([
+      import('@/features/my-list/pages/MyListPage'),
+      import('@/features/profile/pages/ProfilePage'),
+      import('@/features/search/pages/SearchPage'),
+      import('@/features/schedule/pages/SchedulePage'),
+      import('@/features/user/pages/PublicUserPage'),
+      import('@/features/auth/pages/AuthCallbackPage'),
+      import('@/features/notifications/pages/NotificationsPage'),
+      import('@/features/settings/pages/SettingsPage'),
+    ]);
+  });
+
   beforeEach(async () => {
     window.localStorage.clear();
     await useAuthStore.getState().logout();
     useAuthStore.setState({ isHydrated: true });
+    useLoginPromptStore.getState().closeLoginPrompt();
     useLogoutConfirmStore.getState().closeLogoutConfirm();
     useToastStore.setState({ toasts: [], rateLimitUntil: null, isOffline: false });
     vi.stubGlobal(

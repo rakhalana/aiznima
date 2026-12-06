@@ -16,6 +16,7 @@ import { registerNativeLifecycle } from '@/platform';
 import { queryClient } from '@/shared/api/queryClient';
 import { ErrorBoundary } from '@/shared/components/ErrorBoundary';
 import { ToastViewport } from '@/shared/components/ToastViewport';
+import { closeTopModal } from '@/shared/stores/modalStack';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { usePrefsStore } from '@/shared/stores/usePrefsStore';
 import { useToastStore } from '@/shared/stores/useToastStore';
@@ -150,6 +151,7 @@ function AppRuntimeEffects() {
         if (!url.startsWith('aiznima://auth/callback')) {
           return;
         }
+        useLoginPromptStore.getState().closeLoginPrompt();
         void completeOAuthLogin(url).then((result) => {
           const addToast = useToastStore.getState().addToast;
           if (result.ok) {
@@ -171,6 +173,9 @@ function AppRuntimeEffects() {
         });
       },
       onBackButton: () => {
+        if (closeTopModal()) {
+          return true;
+        }
         const logoutModal = useLogoutConfirmStore.getState();
         if (logoutModal.isOpen) {
           logoutModal.closeLogoutConfirm();

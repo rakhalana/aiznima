@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Bell,
   Bookmark,
@@ -90,22 +90,85 @@ export function AppShell({ children }: AppShellProps) {
 
   const isOffline = useToastStore((state) => state.isOffline);
   const rateLimitUntil = useToastStore((state) => state.rateLimitUntil);
+  const setRateLimitUntil = useToastStore((state) => state.setRateLimitUntil);
 
   const openLoginPrompt = useLoginPromptStore((state) => state.openLoginPrompt);
   const openLogoutConfirm = useLogoutConfirmStore((state) => state.openLogoutConfirm);
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!rateLimitUntil || rateLimitUntil <= Date.now()) {
+      return undefined;
+    }
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= rateLimitUntil) {
+        setRateLimitUntil(null);
+      }
+    }, 1000);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, [rateLimitUntil, setRateLimitUntil]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"]')) {
+        return;
+      }
+      event.preventDefault();
+      if (location.pathname !== '/search') {
+        navigate('/search');
+      }
+      window.requestAnimationFrame(() => {
+        const searchInput = document.querySelector<HTMLInputElement>(
+          'input[type="search"][aria-label="Search AniList catalog"]',
+        );
+        searchInput?.focus();
+      });
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [location.pathname, navigate]);
 
   const isLoggedIn = Boolean(accessToken);
   const showMobileHeader =
     location.pathname === '/profile' || location.pathname.startsWith('/profile/');
   const showMobileBottomNav = shouldShowMobileBottomNav(location.pathname);
-  const isRateLimited = Boolean(rateLimitUntil && rateLimitUntil > Date.now());
+  const isRateLimited = Boolean(rateLimitUntil && rateLimitUntil > nowMs);
   const retryRemaining =
     isRateLimited && rateLimitUntil
-      ? Math.max(1, Math.ceil((rateLimitUntil - Date.now()) / 1000))
+      ? Math.max(1, Math.ceil((rateLimitUntil - nowMs) / 1000))
       : 0;
 
   return (
     <div className="relative min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-[var(--accent-solid)] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:shadow-token-lg"
+      >
+        Skip to main content
+      </a>
+
       <div
         aria-hidden="true"
         className="ambient-canvas-wash pointer-events-none absolute inset-x-0 top-0 z-0 h-80 md:h-[420px]"
@@ -117,7 +180,7 @@ export function AppShell({ children }: AppShellProps) {
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex shrink-0 items-center gap-2.5 rounded-xl px-1.5 py-1 text-left transition-crisp hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+            className="flex shrink-0 items-center gap-2.5 rounded-xl px-1.5 py-1 text-left transition-crisp hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
           >
             <BrandLogo className="h-7 w-7 shrink-0 text-[var(--text-primary)]" />
             <span className="text-[15px] font-bold tracking-tight">Aiznima</span>
@@ -135,7 +198,7 @@ export function AppShell({ children }: AppShellProps) {
                   to={item.to}
                   end={item.end}
                   className={({ isActive }) =>
-                    `inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 lg:px-3 ${
+                    `inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] lg:px-3 ${
                       isActive
                         ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-token-xs dark:bg-white/12 dark:text-white'
                         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]/55 hover:text-[var(--text-primary)] dark:hover:bg-white/[0.06]'
@@ -169,7 +232,7 @@ export function AppShell({ children }: AppShellProps) {
               }
               title="Notifications"
               className={({ isActive }) =>
-                `relative inline-flex h-9 w-9 items-center justify-center rounded-xl transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                `relative inline-flex h-9 w-9 items-center justify-center rounded-xl transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
                   isActive
                     ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/80 hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08]'
@@ -184,7 +247,7 @@ export function AppShell({ children }: AppShellProps) {
                     aria-hidden="true"
                   />
                   {unreadNotificationCount > 0 ? (
-                    <span className="tabular-nums absolute right-1 top-1 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[9px] font-bold leading-[16px] text-white shadow-token-xs">
+                    <span className="tabular-nums absolute right-1 top-1 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[var(--accent-solid)] px-1 text-[9px] font-bold leading-[16px] text-white shadow-token-xs">
                       {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
                     </span>
                   ) : null}
@@ -197,7 +260,7 @@ export function AppShell({ children }: AppShellProps) {
               aria-label="Settings"
               title="Settings"
               className={({ isActive }) =>
-                `inline-flex h-9 w-9 items-center justify-center rounded-xl transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                `inline-flex h-9 w-9 items-center justify-center rounded-xl transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
                   isActive
                     ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/80 hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08]'
@@ -218,7 +281,7 @@ export function AppShell({ children }: AppShellProps) {
               onClick={() => void toggleTheme()}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/80 hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08] transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/80 hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08] transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
             >
               <ThemeToggleIcon theme={theme} sizeClass="h-4 w-4" />
             </button>
@@ -234,7 +297,7 @@ export function AppShell({ children }: AppShellProps) {
                   type="button"
                   onClick={() => navigate('/profile')}
                   aria-label={`Open profile for ${viewer?.name ?? 'AniList User'}`}
-                  className="flex items-center gap-2 rounded-lg py-0.5 pr-1.5 text-left transition-crisp hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                  className="flex items-center gap-2 rounded-lg py-0.5 pr-1.5 text-left transition-crisp hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
                 >
                   {viewer?.avatar?.medium ? (
                     <img
@@ -256,7 +319,7 @@ export function AppShell({ children }: AppShellProps) {
                   onClick={openLogoutConfirm}
                   aria-label="Log out"
                   title="Log out"
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--error-text)] transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--error-text)] transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
                 >
                   <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
                 </button>
@@ -295,7 +358,7 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-lg"
+              className="flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] rounded-lg"
             >
               <BrandLogo className="h-6 w-6 shrink-0 text-[var(--text-primary)]" />
               <span className="text-base font-bold tracking-tight">Aiznima</span>
@@ -371,17 +434,16 @@ export function AppShell({ children }: AppShellProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      clearSessionExpiredFlag();
                       openLoginPrompt(undefined, location.pathname + location.search);
                     }}
-                    className="rounded-md bg-white/80 px-2.5 py-1 font-semibold text-[var(--error-text)] hover:bg-white"
+                    className="rounded-md border border-[var(--border-input)] bg-[var(--bg-surface)] px-2.5 py-1 font-semibold text-[var(--error-text)] hover:bg-[var(--bg-subtle)]"
                   >
                     Log in
                   </button>
                   <button
                     type="button"
                     onClick={clearSessionExpiredFlag}
-                    className="rounded-md px-2 py-1 opacity-80 hover:opacity-100"
+                    className="rounded-md px-2 py-1 hover:bg-black/5 dark:hover:bg-white/5"
                   >
                     Dismiss
                   </button>
@@ -393,7 +455,9 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Main Page Area */}
         <main
-          className={`relative z-10 mx-auto w-full max-w-7xl flex-1 px-3.5 pt-2.5 sm:px-4 md:px-8 md:pb-14 md:pt-6 ${
+          id="main-content"
+          tabIndex={-1}
+          className={`relative z-10 mx-auto w-full max-w-7xl flex-1 px-3.5 pt-2.5 focus:outline-none sm:px-4 md:px-8 md:pb-14 md:pt-6 ${
             showMobileBottomNav ? 'pb-24' : 'pb-10'
           }`}
         >

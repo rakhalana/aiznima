@@ -318,7 +318,10 @@ export function formatNextAiringInfo(
 
   const airingAt = nextAiringEpisode.airingAt ?? null;
   let secondsUntil: number;
-  if (airingAt && airingAt * 1000 > nowMs) {
+  if (airingAt !== null) {
+    if (airingAt * 1000 <= nowMs) {
+      return null;
+    }
     secondsUntil = Math.floor((airingAt * 1000 - nowMs) / 1000);
   } else if (nextAiringEpisode.timeUntilAiring > 0) {
     secondsUntil = nextAiringEpisode.timeUntilAiring;
@@ -432,4 +435,48 @@ export function sanitizeHexColor(color: string | null | undefined): string | und
   }
   const trimmed = color.trim();
   return HEX_COLOR_PATTERN.test(trimmed) ? trimmed : undefined;
+}
+
+/**
+ * Strictly parses a route param as a positive integer AniList ID (rejecting decimals or trailing text).
+ */
+export function parsePositiveIntId(raw: string | undefined | null): number | null {
+  if (!raw) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return null;
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  FINISHED: 'Finished',
+  RELEASING: 'Releasing',
+  NOT_YET_RELEASED: 'Not Yet Released',
+  CANCELLED: 'Cancelled',
+  HIATUS: 'Hiatus',
+};
+
+export function formatMediaStatus(status: string | null | undefined): string {
+  if (!status) {
+    return 'Unknown';
+  }
+  return (
+    STATUS_LABELS[status] ??
+    status
+      .split('_')
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+      .join(' ')
+  );
+}
+
+export function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
 }

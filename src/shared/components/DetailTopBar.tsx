@@ -10,7 +10,7 @@ interface DetailTopBarProps {
 }
 
 const FLOATING_ICON_BUTTON_CLASS =
-  'glass-pill pointer-events-auto inline-flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold text-[var(--text-primary)] transition-crisp hover:bg-[var(--bg-surface)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40';
+  'glass-pill pointer-events-auto inline-flex h-11 w-11 md:h-9 md:w-9 items-center justify-center rounded-full text-xs font-semibold text-[var(--text-primary)] transition-crisp hover:bg-[var(--bg-surface)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]';
 
 /**
  * Sticky top bar shared by detail pages: mirrored Back (left) and

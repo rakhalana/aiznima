@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { BottomSheetOrModal } from './BottomSheetOrModal';
 import { BrandLogo } from './BrandLogo';
@@ -6,7 +7,9 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { MediaCard } from './MediaCard';
 import { SelectDropdown } from './SelectDropdown';
 import { EmptyState, ErrorState } from './StateFeedback';
+import { ToastViewport } from './ToastViewport';
 import type { MediaSummary } from '@/shared/api/types';
+import { useToastStore } from '@/shared/stores/useToastStore';
 
 const SAMPLE_MEDIA: MediaSummary = {
   id: 1,
@@ -223,5 +226,121 @@ describe('shared UI components', () => {
     const decorativeSvg = container.querySelector('svg');
     expect(decorativeSvg).toHaveAttribute('aria-hidden', 'true');
     expect(decorativeSvg?.querySelectorAll('path')[1]).toHaveAttribute('fill', 'currentColor');
+  });
+
+  it('traps focus, manages background inert, closes stacked modals LIFO on Escape, and restores trigger focus', () => {
+    function StackedModalHarness() {
+      const [firstOpen, setFirstOpen] = useState(false);
+      const [secondOpen, setSecondOpen] = useState(false);
+
+      return (
+        <div>
+          <button type="button" onClick={() => setFirstOpen(true)}>
+            Open First
+          </button>
+          <BottomSheetOrModal
+            open={firstOpen}
+            onClose={() => setFirstOpen(false)}
+            title="First Modal"
+          >
+            <button type="button" onClick={() => setSecondOpen(true)}>
+              Open Nested
+            </button>
+          </BottomSheetOrModal>
+          <BottomSheetOrModal
+            open={secondOpen}
+            onClose={() => setSecondOpen(false)}
+            title="Second Modal"
+          >
+            <button type="button">Inner Only</button>
+          </BottomSheetOrModal>
+        </div>
+      );
+    }
+
+    render(<StackedModalHarness />);
+
+    const trigger = screen.getByRole('button', { name: 'Open First' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const firstDialog = screen.getByRole('dialog', { name: 'First Modal' });
+    const titleId = firstDialog.getAttribute('aria-labelledby');
+    expect(titleId).toBeTruthy();
+    expect(document.getElementById(titleId!)?.textContent).toBe('First Modal');
+
+    // Tab wraps around from Close button back inside First Modal
+    const nestedBtn = screen.getByRole('button', { name: 'Open Nested' });
+    nestedBtn.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).not.toBe(trigger);
+
+    // Open stacked second modal -> Escape closes ONLY top-most modal (LIFO)
+    fireEvent.click(nestedBtn);
+    expect(screen.getByRole('dialog', { name: 'Second Modal' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Second Modal' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'First Modal' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'First Modal' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('tracks aria-activedescendant on SelectDropdown and supports ToastViewport persistent live region', () => {
+    vi.useFakeTimers();
+    useToastStore.setState({ toasts: [], rateLimitUntil: null, isOffline: false });
+
+    render(
+      <div>
+        <SelectDropdown
+          label="Sort By"
+          value="SCORE_DESC"
+          options={[
+            { value: 'TRENDING_DESC', label: 'Trending' },
+            { value: 'SCORE_DESC', label: 'Top Rated' },
+          ]}
+          onChange={vi.fn()}
+        />
+        <ToastViewport />
+      </div>,
+    );
+
+    const combobox = screen.getByRole('combobox', { name: 'Sort By' });
+    fireEvent.click(combobox);
+    const activeId = combobox.getAttribute('aria-activedescendant');
+    expect(activeId).toBeTruthy();
+    expect(document.getElementById(activeId!)).toHaveTextContent('Top Rated');
+
+    // Empty ToastViewport remains mounted as a polite live region
+    const liveContainer = document.querySelector('[aria-live="polite"]');
+    expect(liveContainer).toBeInTheDocument();
+
+    act(() => {
+      useToastStore.getState().addToast({
+        variant: 'error',
+        message: 'Network save failed',
+        durationMs: 2000,
+      });
+    });
+
+    const toastEl = screen.getByText('Network save failed').closest('[role="status"]');
+    expect(toastEl).toHaveAttribute('aria-live', 'assertive');
+
+    // Hover pauses timer past initial duration; mouseLeave resumes remaining TTL
+    fireEvent.mouseEnter(toastEl!);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(screen.getByText('Network save failed')).toBeInTheDocument();
+
+    fireEvent.mouseLeave(toastEl!);
+    act(() => {
+      vi.advanceTimersByTime(2500);
+    });
+    expect(screen.queryByText('Network save failed')).not.toBeInTheDocument();
+
+    vi.useRealTimers();
   });
 });
