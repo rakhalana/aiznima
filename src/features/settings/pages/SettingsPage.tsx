@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
+  ExternalLink,
   LogIn,
   Moon,
   SlidersHorizontal,
+  Smartphone,
   Sun,
   Trash2,
   User,
@@ -12,12 +14,14 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useLoginPromptStore } from '@/features/auth/stores/useLoginPromptStore';
 import { useLogoutConfirmStore } from '@/features/auth/stores/useLogoutConfirmStore';
 import { useUpdateUserMutation } from '@/features/profile/api/profileQueries';
+import { isNativePlatform } from '@/platform';
 import { UnauthorizedError } from '@/shared/api/graphqlClient';
 import { queryClient } from '@/shared/api/queryClient';
 import type { ScoreFormat, UserTitleLanguage } from '@/shared/api/types';
 import { BrandLogo } from '@/shared/components/BrandLogo';
 import { Button } from '@/shared/components/Button';
 import { SelectDropdown } from '@/shared/components/SelectDropdown';
+import { env } from '@/shared/config/env';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { usePrefsStore } from '@/shared/stores/usePrefsStore';
 import { useToastStore } from '@/shared/stores/useToastStore';
@@ -73,6 +77,8 @@ export function SettingsPage() {
   const isOffline = useToastStore((state) => state.isOffline);
   const updateUser = useUpdateUserMutation();
   const [confirmOfflineClear, setConfirmOfflineClear] = useState(false);
+  const showApkDownload =
+    env.platform !== 'apk' && !isNativePlatform() && env.apkDownloadUrl.length > 0;
 
   const savedTitleLanguage: UserTitleLanguage = viewer?.options?.titleLanguage ?? 'ROMAJI';
   const savedScoreFormat: ScoreFormat = viewer?.mediaListOptions?.scoreFormat ?? 'POINT_100';
@@ -503,6 +509,30 @@ export function SettingsPage() {
           </Button>
         )}
       </div>
+
+      {showApkDownload ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-token-xs">
+          <div className="flex items-start gap-2.5">
+            <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Android App</h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Download the latest Aiznima Android APK from GitHub Releases.
+              </p>
+            </div>
+          </div>
+
+          <a
+            href={env.apkDownloadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-input)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] shadow-token-xs transition-crisp hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2"
+          >
+            <span>Download APK</span>
+            <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </a>
+        </div>
+      ) : null}
 
       <footer className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs text-[var(--text-secondary)] shadow-token-xs">
         <div className="flex items-center gap-2">

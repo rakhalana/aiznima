@@ -9,6 +9,7 @@ import {
   Moon,
   Search,
   Settings,
+  Smartphone,
   Sun,
   TriangleAlert,
   User,
@@ -18,8 +19,10 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useLoginPromptStore } from '@/features/auth/stores/useLoginPromptStore';
 import { useLogoutConfirmStore } from '@/features/auth/stores/useLogoutConfirmStore';
 import { useUnreadNotificationCount } from '@/features/notifications/api/notificationQueries';
+import { isNativePlatform } from '@/platform';
 import { BrandLogo } from '@/shared/components/BrandLogo';
 import { Button } from '@/shared/components/Button';
+import { env } from '@/shared/config/env';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { usePrefsStore } from '@/shared/stores/usePrefsStore';
 import { useToastStore } from '@/shared/stores/useToastStore';
@@ -151,6 +154,8 @@ export function AppShell({ children }: AppShellProps) {
   }, [location.pathname, navigate]);
 
   const isLoggedIn = Boolean(accessToken);
+  const showApkDownload =
+    env.platform !== 'apk' && !isNativePlatform() && env.apkDownloadUrl.length > 0;
   const showMobileHeader =
     location.pathname === '/profile' || location.pathname.startsWith('/profile/');
   const showMobileBottomNav = shouldShowMobileBottomNav(location.pathname);
@@ -176,7 +181,7 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Desktop Floating Glass Top-Navbar */}
       <header className="pointer-events-none sticky top-0 z-40 hidden px-4 pt-3 md:block md:px-8">
-        <div className="glass-floating-nav pointer-events-auto mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 rounded-2xl px-3.5 lg:px-4">
+        <div className="glass-floating-nav pointer-events-auto mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 rounded-2xl px-3.5 lg:gap-3 lg:px-4">
           <button
             type="button"
             onClick={() => navigate('/')}
@@ -223,6 +228,20 @@ export function AppShell({ children }: AppShellProps) {
           </nav>
 
           <div className="flex shrink-0 items-center gap-1">
+            {showApkDownload ? (
+              <a
+                href={env.apkDownloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Download Android App"
+                title="Download Android App"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-secondary)] transition-crisp hover:bg-[var(--bg-subtle)]/80 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] dark:hover:bg-white/[0.08] lg:h-9 lg:w-9 xl:w-auto xl:gap-1.5 xl:border xl:border-[var(--border-hairline)]/80 xl:bg-[var(--bg-surface)]/70 xl:px-2.5 xl:text-xs xl:font-medium xl:hover:border-[var(--border-strong)] dark:xl:border-white/[0.08] dark:xl:bg-white/[0.05]"
+              >
+                <Smartphone className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span className="hidden xl:inline">Get App</span>
+              </a>
+            ) : null}
+
             <NavLink
               to="/notifications"
               aria-label={
@@ -232,7 +251,7 @@ export function AppShell({ children }: AppShellProps) {
               }
               title="Notifications"
               className={({ isActive }) =>
-                `relative inline-flex h-9 w-9 items-center justify-center rounded-xl transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
+                `relative inline-flex h-8 w-8 items-center justify-center rounded-xl transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] lg:h-9 lg:w-9 ${
                   isActive
                     ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/80 hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08]'
@@ -260,7 +279,7 @@ export function AppShell({ children }: AppShellProps) {
               aria-label="Settings"
               title="Settings"
               className={({ isActive }) =>
-                `inline-flex h-9 w-9 items-center justify-center rounded-xl transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] ${
+                `inline-flex h-8 w-8 items-center justify-center rounded-xl transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] lg:h-9 lg:w-9 ${
                   isActive
                     ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/80 hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08]'
@@ -281,7 +300,7 @@ export function AppShell({ children }: AppShellProps) {
               onClick={() => void toggleTheme()}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/80 hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08] transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/80 hover:text-[var(--text-primary)] dark:hover:bg-white/[0.08] transition-crisp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] lg:h-9 lg:w-9"
             >
               <ThemeToggleIcon theme={theme} sizeClass="h-4 w-4" />
             </button>

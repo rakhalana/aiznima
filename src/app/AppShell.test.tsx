@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
@@ -301,6 +302,18 @@ describe('AppShell, AuthGuard & AuthCallback routes', () => {
 
     expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Mobile navigation' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download Android App' })).toHaveAttribute(
+      'href',
+      'https://github.com/rakhalana/aiznima/releases/latest',
+    );
+    expect(screen.getByRole('link', { name: 'Download Android App' })).toHaveAttribute(
+      'target',
+      '_blank',
+    );
+    expect(screen.getByRole('link', { name: 'Download Android App' })).toHaveAttribute(
+      'rel',
+      'noopener noreferrer',
+    );
     expect(screen.getByRole('link', { name: /notifications/i })).toHaveAttribute(
       'href',
       '/notifications',
@@ -349,5 +362,13 @@ describe('AppShell, AuthGuard & AuthCallback routes', () => {
     });
     expect(screen.queryByRole('dialog', { name: /log out of anilist\?/i })).not.toBeInTheDocument();
     expect(screen.getByText(/signed out of anilist\./i)).toBeInTheDocument();
+  });
+
+  it('hides the Download Android App link when running on native platform', () => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+
+    renderWithRoute('/');
+
+    expect(screen.queryByRole('link', { name: 'Download Android App' })).not.toBeInTheDocument();
   });
 });

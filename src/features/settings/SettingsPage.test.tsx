@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -71,6 +72,7 @@ describe('SettingsPage', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -282,5 +284,23 @@ describe('SettingsPage', () => {
       expect(usePrefsStore.getState().guestTitleLanguage).toBe('ENGLISH');
       expect(usePrefsStore.getState().guestShowAdult).toBe(true);
     });
+  });
+
+  it('renders Android App download link on web and hides it on native platform', () => {
+    const view = renderSettings();
+
+    const downloadLink = screen.getByRole('link', { name: /download apk/i });
+    expect(downloadLink).toHaveAttribute(
+      'href',
+      'https://github.com/rakhalana/aiznima/releases/latest',
+    );
+    expect(downloadLink).toHaveAttribute('target', '_blank');
+    expect(downloadLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    view.unmount();
+
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    renderSettings();
+    expect(screen.queryByRole('link', { name: /download apk/i })).not.toBeInTheDocument();
   });
 });
