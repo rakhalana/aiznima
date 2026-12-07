@@ -120,14 +120,16 @@ jobs:
             exit 1
           fi
           OUT_FILE="release-output/aiznima-v${{ steps.version.outputs.version_name }}.apk"
+          LATEST_FILE="release-output/aiznima-latest.apk"
           cp "$APK_SOURCE" "$OUT_FILE"
-          ls -lh "$OUT_FILE"
+          cp "$APK_SOURCE" "$LATEST_FILE"
+          ls -lh "$OUT_FILE" "$LATEST_FILE"
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v7
         with:
           name: aiznima-v${{ steps.version.outputs.version_name }}-apk
-          path: release-output/*.apk
+          path: release-output/aiznima-v${{ steps.version.outputs.version_name }}.apk
           retention-days: 30
 
       - name: Publish GitHub Release on tag push
