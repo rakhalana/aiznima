@@ -250,7 +250,7 @@ export function useViewerDeepStatsQuery(enabled = true) {
   return useQuery({
     queryKey: viewerDeepStatsQueryKey(viewerId),
     enabled: Boolean(enabled && isHydrated && accessToken && viewerId),
-    staleTime: 10 * 60 * 1000,
+    staleTime: 30 * 60 * 1000,
     queryFn: async ({ signal }) => {
       const raw = await anilistRequest<ViewerDeepStatsRaw>(
         VIEWER_DEEP_STATS_QUERY,
@@ -547,7 +547,7 @@ export function usePersonalizedCandidatesQuery(params: {
       entriesDigest,
     ],
     enabled: Boolean(enabled && accessToken && viewerId && profile?.isReady),
-    staleTime: 10 * 60 * 1000,
+    staleTime: 30 * 60 * 1000,
     queryFn: async ({ signal }) => {
       if (!profile) return [];
 

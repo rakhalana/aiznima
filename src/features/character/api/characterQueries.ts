@@ -87,7 +87,7 @@ export function useCharacterDetailQuery(characterId: number) {
   return useQuery({
     queryKey: ['character', 'detail', characterId],
     enabled: Number.isFinite(characterId) && characterId > 0,
-    staleTime: 10 * 60 * 1000,
+    staleTime: 30 * 60 * 1000,
     queryFn: ({ signal }) =>
       anilistRequest<CharacterDetailRaw>(
         CHARACTER_DETAIL_QUERY,
@@ -102,7 +102,7 @@ export function useCharacterMediaQuery(characterId: number, mediaType?: MediaTyp
     queryKey: ['character', 'media', characterId, mediaType ?? 'ALL'],
     enabled: Number.isFinite(characterId) && characterId > 0,
     initialPageParam: 1,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 60 * 1000,
     queryFn: ({ pageParam, signal }) =>
       anilistRequest<CharacterMediaPageRaw>(
         CHARACTER_MEDIA_QUERY,

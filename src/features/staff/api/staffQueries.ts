@@ -128,7 +128,7 @@ export function useStaffDetailQuery(staffId: number) {
   return useQuery({
     queryKey: ['staff', 'detail', staffId],
     enabled: Number.isFinite(staffId) && staffId > 0,
-    staleTime: 10 * 60 * 1000,
+    staleTime: 30 * 60 * 1000,
     queryFn: ({ signal }) =>
       anilistRequest<StaffDetailRaw>(STAFF_DETAIL_QUERY, { id: staffId }, { signal }).then(
         (res) => res.Staff,
@@ -141,7 +141,7 @@ export function useStaffCharacterMediaQuery(staffId: number, enabled = true) {
     queryKey: ['staff', 'characterMedia', staffId],
     enabled: enabled && Number.isFinite(staffId) && staffId > 0,
     initialPageParam: 1,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 60 * 1000,
     queryFn: ({ pageParam, signal }) =>
       anilistRequest<StaffCharacterMediaRaw>(
         STAFF_CHARACTER_MEDIA_QUERY,
@@ -164,7 +164,7 @@ export function useStaffMediaQuery(
     queryKey: ['staff', 'staffMedia', staffId, mediaType ?? 'ALL'],
     enabled: enabled && Number.isFinite(staffId) && staffId > 0,
     initialPageParam: 1,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 60 * 1000,
     queryFn: ({ pageParam, signal }) =>
       anilistRequest<StaffMediaRaw>(
         STAFF_MEDIA_QUERY,

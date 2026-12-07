@@ -122,7 +122,7 @@ export function useMediaDetailQuery(mediaId: number | null) {
   return useQuery({
     queryKey: ['media', mediaId],
     enabled: mediaId !== null && mediaId > 0,
-    staleTime: 10 * 60 * 1000,
+    staleTime: 30 * 60 * 1000,
     queryFn: async ({ signal }) => {
       const res = await anilistRequest<MediaDetailRaw>(
         MEDIA_DETAIL_QUERY,

@@ -109,7 +109,7 @@ export function useDiscoverQuery(
       isAdultQueryArg ?? 'all',
       mediaType === 'ANIME' ? `${current.season}-${current.year}` : 'manga',
     ],
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 60 * 1000,
     queryFn: async ({ signal }): Promise<DiscoverData> => {
       if (mediaType === 'ANIME') {
         const raw = await anilistRequest<DiscoverAnimeRaw>(
@@ -268,7 +268,7 @@ export function useSeasonalAnimeInfiniteQuery(params: {
       isAdultQueryArg ?? 'all',
     ],
     initialPageParam: 1,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 60 * 1000,
     queryFn: async ({ pageParam, signal }): Promise<SeasonalPagePayload> => {
       const raw = await anilistRequest<{ Page: SeasonalPagePayload }>(
         SEASONAL_ANIME_QUERY,

@@ -64,9 +64,10 @@ export function createAppQueryClient(): QueryClient {
     }),
     defaultOptions: {
       queries: {
-        staleTime: 5 * 60 * 1000,
-        gcTime: 30 * 60 * 1000,
+        staleTime: 10 * 60 * 1000,
+        gcTime: 60 * 60 * 1000,
         refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
         retry(failureCount, error) {
           if (
             error instanceof RateLimitError ||
@@ -85,4 +86,108 @@ export function createAppQueryClient(): QueryClient {
   });
 }
 
+const CACHE_STORAGE_KEY = 'aiznima:rq-cache:v1';
+const MAX_PERSIST_AGE_MS = 2 * 60 * 60 * 1000; // 2 hours
+const MAX_PERSIST_ENTRIES = 60;
+const MAX_PERSIST_BYTES = 1_500_000; // ~1.5 MB safety cap
+
+interface PersistedQueryEntry {
+  queryKey: readonly unknown[];
+  data: unknown;
+  dataUpdatedAt: number;
+}
+
+interface PersistedCachePayload {
+  version: 1;
+  entries: PersistedQueryEntry[];
+}
+
+function hydrateQueryCache(client: QueryClient): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    const raw = window.localStorage.getItem(CACHE_STORAGE_KEY);
+    if (!raw) {
+      return;
+    }
+    const parsed = JSON.parse(raw) as PersistedCachePayload;
+    if (parsed?.version !== 1 || !Array.isArray(parsed.entries)) {
+      return;
+    }
+    const cutoff = Date.now() - MAX_PERSIST_AGE_MS;
+    for (const entry of parsed.entries) {
+      if (
+        !entry ||
+        !Array.isArray(entry.queryKey) ||
+        entry.data === undefined ||
+        typeof entry.dataUpdatedAt !== 'number' ||
+        entry.dataUpdatedAt < cutoff
+      ) {
+        continue;
+      }
+      client.setQueryData(entry.queryKey, entry.data, {
+        updatedAt: entry.dataUpdatedAt,
+      });
+    }
+  } catch {
+    // Ignore corrupt or inaccessible storage
+  }
+}
+
+function attachQueryCachePersistence(client: QueryClient): void {
+  if (typeof window === 'undefined' || import.meta.env.MODE === 'test') {
+    return;
+  }
+  hydrateQueryCache(client);
+
+  let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flush = () => {
+    persistTimer = null;
+    try {
+      const cutoff = Date.now() - MAX_PERSIST_AGE_MS;
+      const entries = client
+        .getQueryCache()
+        .getAll()
+        .filter(
+          (query) =>
+            query.state.status === 'success' &&
+            query.state.data !== undefined &&
+            query.state.dataUpdatedAt >= cutoff,
+        )
+        .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+        .slice(0, MAX_PERSIST_ENTRIES)
+        .map<PersistedQueryEntry>((query) => ({
+          queryKey: query.queryKey,
+          data: query.state.data,
+          dataUpdatedAt: query.state.dataUpdatedAt,
+        }));
+
+      let serialized = JSON.stringify({ version: 1, entries } satisfies PersistedCachePayload);
+      while (serialized.length > MAX_PERSIST_BYTES && entries.length > 1) {
+        entries.pop();
+        serialized = JSON.stringify({ version: 1, entries } satisfies PersistedCachePayload);
+      }
+
+      if (serialized.length <= MAX_PERSIST_BYTES) {
+        window.localStorage.setItem(CACHE_STORAGE_KEY, serialized);
+      }
+    } catch {
+      // Ignore storage quota or serialization errors
+    }
+  };
+
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.action.type !== 'success') {
+      return;
+    }
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+    }
+    persistTimer = setTimeout(flush, 1000);
+  });
+}
+
 export const queryClient = createAppQueryClient();
+attachQueryCachePersistence(queryClient);

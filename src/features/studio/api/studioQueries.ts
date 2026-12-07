@@ -60,7 +60,7 @@ export function useStudioDetailQuery(studioId: number) {
   return useQuery({
     queryKey: ['studio', 'detail', studioId],
     enabled: Number.isFinite(studioId) && studioId > 0,
-    staleTime: 10 * 60 * 1000,
+    staleTime: 30 * 60 * 1000,
     queryFn: ({ signal }) =>
       anilistRequest<StudioDetailRaw>(STUDIO_DETAIL_QUERY, { id: studioId }, { signal }).then(
         (res) => res.Studio,
@@ -77,7 +77,7 @@ export function useStudioMediaQuery(
     queryKey: ['studio', 'media', studioId, sort, mainOnly],
     enabled: Number.isFinite(studioId) && studioId > 0,
     initialPageParam: 1,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 60 * 1000,
     queryFn: ({ pageParam, signal }) =>
       anilistRequest<StudioMediaRaw>(
         STUDIO_MEDIA_QUERY,
