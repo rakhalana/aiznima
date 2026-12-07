@@ -5,12 +5,14 @@ import {
   RateLimitError,
   UnauthorizedError,
   anilistRequest,
+  resetGraphqlClientState,
 } from './graphqlClient';
 import { useAuthStore } from '@/shared/stores/useAuthStore';
 import { useToastStore } from '@/shared/stores/useToastStore';
 
 describe('anilistRequest', () => {
   beforeEach(async () => {
+    resetGraphqlClientState();
     await useAuthStore.getState().logout();
     useToastStore.setState({ rateLimitUntil: null, isOffline: false });
     vi.restoreAllMocks();
@@ -113,5 +115,86 @@ describe('anilistRequest', () => {
     const abortError = new DOMException('Aborted', 'AbortError');
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(abortError));
     await expect(anilistRequest('query { Media { id } }')).rejects.toThrow('Aborted');
+  });
+
+  it('short-circuits requests without calling fetch while rate-limit cooldown is active', async () => {
+    useToastStore.setState({ rateLimitUntil: Date.now() + 30_000 });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(anilistRequest('query { Page { media { id } } }')).rejects.toBeInstanceOf(
+      RateLimitError,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('deduplicates identical in-flight read queries into a single fetch', async () => {
+    let resolveFetch!: (res: Response) => void;
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const p1 = anilistRequest<{ Media: { id: number } }>('query { Media(id: 1) { id } }');
+    const p2 = anilistRequest<{ Media: { id: number } }>('query { Media(id: 1) { id } }');
+
+    await Promise.resolve();
+
+    resolveFetch(
+      new Response(JSON.stringify({ data: { Media: { id: 1 } } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toEqual({ Media: { id: 1 } });
+    expect(r2).toEqual({ Media: { id: 1 } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('caps concurrent requests at 3 and queues overflow requests', async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const resolvers: Array<() => void> = [];
+
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          resolvers.push(() => {
+            inFlight -= 1;
+            resolve(
+              new Response(JSON.stringify({ data: { ok: true } }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+              }),
+            );
+          });
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const promises = [1, 2, 3, 4, 5].map((id) =>
+      anilistRequest(`query { Media(id: ${id}) { id } }`),
+    );
+
+    await Promise.resolve();
+    expect(maxInFlight).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    while (resolvers.length > 0) {
+      resolvers.shift()?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    await Promise.all(promises);
+    expect(maxInFlight).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 });
