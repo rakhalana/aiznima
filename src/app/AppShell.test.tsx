@@ -304,11 +304,11 @@ describe('AppShell, AuthGuard & AuthCallback routes', () => {
     expect(screen.getByRole('navigation', { name: 'Mobile navigation' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Download Android App' })).toHaveAttribute(
       'href',
-      'https://github.com/rakhalana/aiznima/releases/latest',
+      'https://github.com/rakhalana/aiznima/releases/latest/download/aiznima-latest.apk',
     );
     expect(screen.getByRole('link', { name: 'Download Android App' })).toHaveAttribute(
-      'target',
-      '_blank',
+      'download',
+      'aiznima-latest.apk',
     );
     expect(screen.getByRole('link', { name: 'Download Android App' })).toHaveAttribute(
       'rel',

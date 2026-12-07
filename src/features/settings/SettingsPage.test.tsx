@@ -292,9 +292,9 @@ describe('SettingsPage', () => {
     const downloadLink = screen.getByRole('link', { name: /download apk/i });
     expect(downloadLink).toHaveAttribute(
       'href',
-      'https://github.com/rakhalana/aiznima/releases/latest',
+      'https://github.com/rakhalana/aiznima/releases/latest/download/aiznima-latest.apk',
     );
-    expect(downloadLink).toHaveAttribute('target', '_blank');
+    expect(downloadLink).toHaveAttribute('download', 'aiznima-latest.apk');
     expect(downloadLink).toHaveAttribute('rel', 'noopener noreferrer');
 
     view.unmount();

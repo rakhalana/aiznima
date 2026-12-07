@@ -2,7 +2,8 @@ export type AppPlatformTarget = 'web' | 'apk';
 
 const DEFAULT_API_URL = 'https://graphql.anilist.co';
 const DEFAULT_OAUTH_URL = 'https://anilist.co/api/v2/oauth/authorize';
-const DEFAULT_APK_DOWNLOAD_URL = 'https://github.com/rakhalana/aiznima/releases/latest';
+const DEFAULT_APK_DOWNLOAD_URL =
+  'https://github.com/rakhalana/aiznima/releases/latest/download/aiznima-latest.apk';
 
 function readEnv(key: string, fallback = ''): string {
   const value = import.meta.env[key];

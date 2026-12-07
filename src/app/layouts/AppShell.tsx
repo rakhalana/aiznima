@@ -231,7 +231,7 @@ export function AppShell({ children }: AppShellProps) {
             {showApkDownload ? (
               <a
                 href={env.apkDownloadUrl}
-                target="_blank"
+                download="aiznima-latest.apk"
                 rel="noopener noreferrer"
                 aria-label="Download Android App"
                 title="Download Android App"

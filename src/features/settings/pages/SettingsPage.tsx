@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
-  ExternalLink,
+  Download,
   LogIn,
   Moon,
   SlidersHorizontal,
@@ -524,12 +524,12 @@ export function SettingsPage() {
 
           <a
             href={env.apkDownloadUrl}
-            target="_blank"
+            download="aiznima-latest.apk"
             rel="noopener noreferrer"
             className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-input)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] shadow-token-xs transition-crisp hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2"
           >
+            <Download className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span>Download APK</span>
-            <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           </a>
         </div>
       ) : null}
